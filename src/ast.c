@@ -170,6 +170,9 @@ const char *cx_node_kind_name(CxNodeKind kind) {
     case CX_NODE_ENUM:             return "enum";
     case CX_NODE_ENUM_STR:         return "enum_str";
     case CX_NODE_FSM:              return "fsm";
+    case CX_NODE_CORO_YIELD:       return "coro_yield";
+    case CX_NODE_CORO_AWAIT:       return "coro_await";
+    case CX_NODE_CORO_TERMINATE:   return "coro_terminate";
     case CX_NODE_ERROR:            return "error";
     }
     return "?";

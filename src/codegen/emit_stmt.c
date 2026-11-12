@@ -1,6 +1,7 @@
 /* Cx code generation — statements, blocks and declarations. */
 #include "cx/cx.h"
 #include "c_emitter.h"
+#include "../features/feature.h"
 
 #include <string.h>
 
@@ -184,6 +185,8 @@ void emit_stmt(Emit *e, CxNode *n) {
         cx_buf_puts(e->out, ";\n");
         break;
     default:
+        /* Feature statements emit themselves (e.g. a coroutine `yield`). */
+        cx_feature_emit(e, n, NULL, 4);
         break;
     }
 }

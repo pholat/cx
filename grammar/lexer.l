@@ -114,6 +114,9 @@ IDENT   [A-Za-z_][A-Za-z0-9_]*
 "self"          { return SELF; }
 "cast"          { return CAST; }
 "enum"          { return ENUM; }
+"yield"         { return YIELD; }
+"await"         { return AWAIT; }
+"terminate"     { return TERMINATE; }
 
 "raw"[ \t\r\n]*"{"  {
     CxParseCtx *c = yyget_extra(yyscanner);

@@ -1,0 +1,128 @@
+// Runnable coroutine example.
+//
+//   example_coro.cx  --cx build-->  example_coro.c  --cc-->  example_coro.out
+//
+// It shows the two things a coroutine consumer needs first:
+//
+//   1. `await ( a && b )` (all-of) and `await ( a || b )` (any-of),
+//   2. a struct in the awaited promise `a`: `alpha` returns a `work` by value,
+//      and `a.result.a` / `a.result.b` are read once the await completes.
+//
+// A `#[coro]` function returns a *promise*:
+//
+//   struct Cxo_<fn> {
+//       void *resume;            // where to continue
+//       volatile int cancel;     // `terminate p;` sets this
+//       Cx__CoroStatus status;   // 0 finished, 1 canceled, 2 terminated, 3 active
+//       <ret> result;            // the function's return type
+//       <params + hoisted locals>
+//   };
+//
+// Any status but `active` means the coroutine is done. `yield` suspends it
+// (status stays active), `return` finishes it. A local whose scope spans a
+// `yield` — `w` below — is hoisted into that struct, so it survives between
+// resumes; its constructor/destructor follow the same rule (RAII across a
+// suspension is a single call at the coroutine's exit).
+
+#include <stdio.h>
+
+namespace example_coro {
+
+    // The result type of `alpha`: both halves make it out of the coroutine.
+    struct work {
+        int a;
+        int b;
+
+        work(int ra, int rb) {
+            a = ra;
+            b = rb;
+        }
+    };
+
+    // The `a` of both awaits. It suspends twice; `w` is live across both
+    // suspensions, so the promise carries it (and its constructor runs once,
+    // at the first step).
+    #[coro]
+    auto alpha()
+    {
+        work w(7, 11);
+        yield;
+        w.b = w.b + 1;
+        yield;
+        return w;
+    }
+
+    // The `b` of both awaits: one suspension, then it returns a plain `int`.
+    #[coro]
+    auto beta()
+    {
+        yield;
+        return 5;
+    }
+
+    // A longer coroutine, so it loses a race against `beta`.
+    #[coro]
+    auto gamma()
+    {
+        yield;
+        yield;
+        yield;
+        return 9;
+    }
+
+    void report(char *label, int status)
+    {
+        printf("  %s: status %d (0 finished, 1 canceled, 2 terminated, 3 active)\n",
+               label, status);
+    }
+
+    // Cx namespaces mangle names, so the entry point is exported as C `main`.
+    #[export("main")]
+    int run()
+    {
+        // ---- await ( a && b ) -------------------------------------------
+        // all-of: drive `a` to completion, then `b`. Both finish, so both
+        // results are readable. `a`'s result is a struct.
+        auto a = alpha();
+        auto b = beta();
+        await ( a && b );
+
+        printf("await ( a && b ):\n");
+        printf("  a.result = { %d, %d }\n", a.result.a, a.result.b);
+        printf("  b.result = %d\n", b.result);
+        report("a", a.status);
+        report("b", b.status);
+
+        // ---- await ( a || b ) -------------------------------------------
+        // any-of: step `a` and `b` alternately, left to right, and stop as soon
+        // as one of them is done. The other one is *not* canceled: it stays
+        // `active`, so it can be awaited later or dropped. (`terminate p;` is
+        // how you cancel one explicitly.) `a` is `alpha` again (3 steps)
+        // against `beta` (2 steps), so `b` completes first.
+        auto c = alpha();
+        auto d = beta();
+        await ( c || d );
+
+        printf("await ( c || d ):\n");
+        printf("  d.result = %d\n", d.result);
+        report("c", c.status);
+        report("d", d.status);
+        // A still-active coroutine stopped at its last `yield`; its result is
+        // not written yet (the promise field is zeroed until `return`).
+        printf("  c.result = { %d, %d }\n", c.result.a, c.result.b);
+
+        // Awaiting it later resumes it exactly where it stopped.
+        await ( c );
+        printf("  c after a later await = { %d, %d } (status %d)\n",
+               c.result.a, c.result.b, c.status);
+
+        // ---- explicit cancel --------------------------------------------
+        // The loser of a race can be dropped on purpose.
+        auto e = gamma();
+        terminate e;
+        await ( e );
+        printf("terminate e; -> status %d (canceled)\n", e.status);
+
+        return 0;
+    }
+}

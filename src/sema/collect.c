@@ -8,6 +8,7 @@
 #include "cx/symbols.h"
 #include "sema_internal.h"
 #include "../features/feature.h"
+#include "../features/coro/coro_feature.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -131,6 +132,9 @@ static void walk(BuildCtx *c, CxNode *n, const char *ns, const char *file) {
         table_push(c->table, s);
         CxNode *exp = find_attr(n, "export"); /* `#[export("c_name")]` */
         if (exp && exp->type) s->export_name = unquote(c->arena, exp->type);
+        /* Feature syntaxes may extend a function (`#[coro]` gives it a promise
+         * type); the hook runs after the symbol exists so it can adjust it. */
+        cx_feature_collect(c, n, ns, file);
         break;
     }
 
@@ -169,6 +173,9 @@ CxSymbolTable *cx_sema_build(CxArena *arena, CxNode *tu, CxDiagList *diags) {
      * (a silent pass) and again afterwards (a reporting pass), then run the
      * check passes. */
     cx_sema_receivers_pass(&c, tu);
+    /* Coroutines: hoist resume-spanning locals and lower `yield`/`await`/
+     * `terminate` (needs `auto` locals typed and receivers resolved). */
+    cx_coro_pass(&c, tu);
     check_calls(&c, tu);
     check_implements(&c, tu);
     check_attrs(&c, tu);

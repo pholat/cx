@@ -75,6 +75,10 @@ typedef enum {
                            * for an `sm` machine's generated enum. */
     CX_NODE_FSM,          /* `sm Name { … }`: name = machine name,
                            * type = the verbatim transition body. */
+    CX_NODE_CORO_YIELD,     /* `yield;` / `yield expr;`: init = yielded value */
+    CX_NODE_CORO_AWAIT,     /* `await (expr);`: lhs = the awaited expression */
+    CX_NODE_CORO_TERMINATE, /* `terminate;` (terminated exit) or
+                             * `terminate <promise>;` (external cancel, init set) */
     CX_NODE_ERROR
 } CxNodeKind;
 
@@ -116,6 +120,13 @@ struct CxNode {
     CxNode *incr;  /* for increment */
 
     int is_funcptr; /* declarator is `(*name)(params)`; params holds its types */
+
+    /* Coroutine support (`src/features/coro/`). `promise` is the synthetic
+     * context/promise struct of a `#[coro]` function, and points back at that
+     * function from the struct itself. `hoisted` marks an identifier that names
+     * a coroutine local moved into the context (emitted `__cx_coro->name`). */
+    CxNode *promise;
+    int     hoisted;
 
     CxVec children; /* TU + namespace decls, struct members, block stmts, call args */
     CxVec params;   /* function parameters */

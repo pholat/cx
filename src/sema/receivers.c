@@ -21,6 +21,27 @@ static const char *param_type(CxNode *fn, const char *name) {
     return NULL;
 }
 
+/* The declared type of a local named `name` declared anywhere in `n`'s subtree,
+ * or NULL. Locals are not in the symbol table, so `auto` inference (and a
+ * coroutine's promise typing) consults the body directly. */
+static const char *local_type(CxNode *n, const char *name) {
+    if (!n || !name) return NULL;
+    if (n->kind == CX_NODE_VAR_DECL) {
+        for (int k = 0; k < n->children.len; k++)
+            if (n->children.items[k]->name &&
+                !strcmp(n->children.items[k]->name, name))
+                return n->type;
+    }
+    const char *t;
+    if ((t = local_type(n->lhs, name))) return t;
+    if ((t = local_type(n->rhs, name))) return t;
+    if ((t = local_type(n->init, name))) return t;
+    if ((t = local_type(n->body, name))) return t;
+    for (int i = 0; i < n->children.len; i++)
+        if ((t = local_type(n->children.items[i], name))) return t;
+    return NULL;
+}
+
 /* The first `return expr;` reachable in a statement subtree, or NULL. Used to
  * infer an `auto` function's return type ("where easily possible"). */
 static CxNode *first_return_stmt(CxNode *n) {
@@ -69,6 +90,8 @@ static const char *infer_type(BuildCtx *c, CxNode *fn, CxNode *init) {
     case CX_NODE_EXPR_IDENT: {
         const char *pt = param_type(fn, init->name);
         if (pt) return pt;
+        const char *lt = fn ? local_type(fn->body, init->name) : NULL;
+        if (lt && strcmp(lt, "auto") != 0) return lt;
         CxSymbol *s = cx_sema_find_symbol(c->table, init->name);
         return s ? s->type : NULL;
     }
@@ -103,7 +126,10 @@ static void infer_auto(BuildCtx *c, CxNode *n, CxNode *fn, int report) {
         const char *t = ret ? infer_type(c, fn, ret->init) : NULL;
         if (t && strcmp(t, "auto") != 0) {
             n->type = (char *)t;
-            for (int i = 0; i < c->table->len; i++)
+            /* A `#[coro]` function's symbol carries its *promise* type (so a
+             * call site infers the promise); only the node keeps the result
+             * type the coroutine returns. */
+            for (int i = 0; !n->promise && i < c->table->len; i++)
                 if (c->table->items[i]->decl == n) {
                     c->table->items[i]->type = (char *)t;
                     break;

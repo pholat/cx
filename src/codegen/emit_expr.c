@@ -118,8 +118,8 @@ static int attr_is_leading(const char *name) {
  * rejected by sema but listed here too so they are never emitted as C attrs. */
 static int attr_is_semantic(const char *name) {
     return name && (!strcmp(name, "export") || !strcmp(name, "cleanup") ||
-                    !strcmp(name, "test") || !strcmp(name, "ctor") ||
-                    !strcmp(name, "dtor"));
+                    !strcmp(name, "test") || !strcmp(name, "coro") ||
+                    !strcmp(name, "ctor") || !strcmp(name, "dtor"));
 }
 
 void emit_attr_leading(Emit *e, CxNode *n) {
@@ -169,7 +169,10 @@ void emit_expr(Emit *e, CxNode *n) {
         emit_macro_call(e, n);
         break;
     case CX_NODE_EXPR_IDENT:
-        if (e->self_struct && struct_has_field(e->self_struct, n->name)) {
+        if (n->hoisted) {
+            /* A coroutine local hoisted into the promise context. */
+            cx_buf_printf(e->out, "__cx_coro->%s", n->name);
+        } else if (e->self_struct && struct_has_field(e->self_struct, n->name)) {
             cx_buf_printf(e->out, "self->%s", n->name);
         } else {
             /* A bare identifier that names a function is a function pointer

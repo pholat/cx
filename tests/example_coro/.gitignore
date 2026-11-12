@@ -1,0 +1,3 @@
+# Build artifacts of the coroutine example.
+example_coro.c
+example_coro.out

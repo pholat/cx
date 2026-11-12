@@ -351,7 +351,7 @@ overwritten at the function end (fine for simple types). An RAII local returned
 **by value** from a coro is broken (the existing no-move rule; not
 coro-specific).
 
-**Difficulty.** High, and multi-session. It spans the lexer (new keywords
+**Difficulty.** High. It spans the lexer (new keywords
 `yield` / `await` / `terminate` / `coro`), the grammar (expression `await`,
 statement `yield`), sema (local hoisting / liveness), and a new
 `src/features/coro/` module (codegen with label-address resolution). Prototype

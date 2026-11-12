@@ -21,6 +21,7 @@
 #include "../src/features/enum/enum_parser.h"
 #include "../src/features/fsm/fsm_parser.h"
 #include "../src/features/cast/cast_parser.h"
+#include "../src/features/coro/coro_parser.h"
 
 int yylex(YYSTYPE *yylval, YYLTYPE *yylloc, void *scanner);
 void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
@@ -76,6 +77,7 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %token IF ELSE WHILE DO FOR BREAK CONTINUE SIZEOF SWITCH CASE DEFAULT GOTO AUTO
 %token TYPEDEF IMPORT TRAIT IMPLEMENTS SELF
 %token ENUM CAST
+%token YIELD AWAIT TERMINATE
 %token EQ NE LE GE ANDAND OROR FATARROW
 %token INC DEC PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ SHL SHR
 
@@ -86,6 +88,7 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %type <node> raw_block macro_stmt trait_decl trait_member
 %type <node> implements_block impl_member
 %type <node> enum_decl enum_member sm_block enum_str_decl
+%type <node> coro_stmt
 %type <str>  type namespace_path cast_type
 %type <vec>  struct_members stmt_list param_list arg_list ctor_args fp_param_list
 %type <vec>  one_decl_list trait_members trait_param_list impl_members
@@ -535,6 +538,7 @@ stmt:
         { $$ = MK(CX_NODE_GOTO, (@$)); $$->name = $2; }
     | raw_block
     | macro_stmt
+    | coro_stmt
     /* Multiple value unpacking: `auto [a, b] = f();` (first fields, in order)
      * and `auto [a, c] = f()=>[a, c];` (fields by name). Lowered in sema to a
      * temporary plus one typed declaration per target. */
@@ -561,6 +565,26 @@ unpack_names:
 expr_stmt:
       expr ';'
         { $$ = MK(CX_NODE_EXPR_STMT, (@$)); $$->lhs = $1; }
+    ;
+
+/* --------------------------------------------------------------- coroutines */
+
+/* The coroutine statement forms (`src/features/coro/`). A `#[coro]` function's
+ * body may `yield` (suspend), `await (promise)` (drive another coroutine),
+ * `terminate` itself (finish with status `terminated`) and `terminate <promise>;`
+ * (set that promise's cancel flag). The sema pass lowers them; codegen only has
+ * to emit `yield`/`terminate` — `await` becomes an ordinary `while` loop. */
+coro_stmt:
+      YIELD ';'
+        { $$ = cx_coro_stmt(ctx, CX_NODE_CORO_YIELD, NULL, SPAN(@$)); }
+    | YIELD expr ';'
+        { $$ = cx_coro_stmt(ctx, CX_NODE_CORO_YIELD, $2, SPAN(@$)); }
+    | AWAIT '(' expr ')' ';'
+        { $$ = cx_coro_stmt(ctx, CX_NODE_CORO_AWAIT, $3, SPAN(@$)); }
+    | TERMINATE ';'
+        { $$ = cx_coro_stmt(ctx, CX_NODE_CORO_TERMINATE, NULL, SPAN(@$)); }
+    | TERMINATE expr ';'
+        { $$ = cx_coro_stmt(ctx, CX_NODE_CORO_TERMINATE, $2, SPAN(@$)); }
     ;
 
 expr:

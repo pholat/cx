@@ -28,6 +28,8 @@ typedef struct {
     int                  indent;
     int                  header;      /* declaration-only (.hx) output */
     int                  line_map;    /* `#line` before every statement (cx -g) */
+    int                  coro_status; /* the `CX_CORO_*` status enum was emitted */
+    int                  skip_types;  /* paired `.c`: the `.h` has the types */
     const CxNode        *self_struct; /* set while emitting a destructor body */
 } Emit;
 

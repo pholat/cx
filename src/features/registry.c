@@ -9,9 +9,11 @@
 #include "fsm/fsm_feature.h"
 #include "str/str_feature.h"
 #include "cast/cast_feature.h"
+#include "coro/coro_feature.h"
 
 static const CxFeature *const features[] = {
-    &cx_feature_enum, &cx_feature_fsm, &cx_feature_str, &cx_feature_cast, NULL
+    &cx_feature_enum, &cx_feature_fsm, &cx_feature_str, &cx_feature_cast,
+    &cx_feature_coro, NULL
 };
 
 int cx_feature_collect(BuildCtx *c, CxNode *node, const char *ns,
