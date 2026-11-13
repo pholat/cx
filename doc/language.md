@@ -199,7 +199,8 @@ char *p = cast[char *](q);  // q is an int *
 Expression statements, `return`, blocks, `if`/`else`, `while`,
 `do … while (cond);` (a single-statement body is emitted wrapped in braces),
 `for (init; cond; incr)` (each clause optional; **no declaration-in-init**),
-`break`, `continue`, `switch`/`case`/`default`, `goto` and labels (`name:`).
+`break`, `continue`, `switch`/`case`/`default`, `goto` and labels (`name:`),
+plus the coroutine statements `yield`, `await ( … );` and `terminate` (§18).
 
 ## 7. Preprocessor and `#line`
 
@@ -308,6 +309,7 @@ Design rationale and open questions: [`generics.md`](./generics.md).
 - **`#[export("name")]`** — the function is emitted *and called* under the plain
   C name `name` (no namespace mangling).
 - **`#[cleanup(fn)]`** on a struct — see §3.
+- **`#[coro]`** on a function — see §18.
 - **Passed through** as `__attribute__((…))`: `#[packed]` / `#[repr(packed)]`,
   `#[aligned(n)]`, `#[deprecated]`, `#[unused]`, `#[warn_unused_result]`,
   `#[naked]`, `#[section(…)]`, and any other name (unknown names become a raw C
@@ -432,7 +434,9 @@ them. A few structural points:
 Cx-introduced keywords are **lowercase full words** — no abbreviations
 (`implements`, not `impl`; `function`, not `func`). Existing **C keywords** keep
 their C spelling (`return`, `struct`, `typedef`, `sizeof`, `const`, …), since C
-compatibility is a goal.
+compatibility is a goal. `yield`, `await` and `terminate` (§18) follow the
+lowercase-full-word rule; `coro` is not a keyword — it is only spelled inside
+the `#[coro]` attribute (§10).
 
 ## 16. Enums and `#[str]`
 
@@ -545,3 +549,202 @@ Transition syntax:
   hierarchical semantics yet), and per-state entry/exit hooks are not generated.
   The machine's C names are not namespace-mangled (unique machine names are
   assumed); events/states get their scoping from the `Name__…` prefix.
+
+## 18. Coroutines — `#[coro]`
+
+```cxc
+struct work {
+    int a;
+    int b;
+
+    work(int ra, int rb) {
+        a = ra;
+        b = rb;
+    }
+};
+
+#[coro]
+auto foo()
+{
+    int i = 0;
+    for (i = 0; i < 3; ++i) {
+        printf("attempt %d: not finished yet...\n", i);
+        yield;                  // suspend; the promise stays `active`
+    }
+    work w(1, 2);               // `w` is live across the yields, so the
+    return w;                   //   promise carries it, not the stack
+}
+
+#[coro]
+auto inner()
+{
+    yield;
+    return 41;
+}
+
+#[coro]
+auto outer()
+{
+    auto c = inner();           // a promise, hoisted like any local
+    await ( c );                // drive the sub-coroutine to completion
+    return c.result + 1;        // a finished coro's `result` is readable
+}
+
+int main()
+{
+    auto coro = foo();          // `foo()` hands back a promise, not the result
+    await ( coro );
+    printf("coro result: %d %d\n", coro.result.a, coro.result.b);
+
+    auto o = outer();
+    await ( o );
+    printf("stacked result: %d\n", o.result);
+    return 0;
+}
+```
+
+→ (abridged)
+
+```c
+#ifndef CX_CORO_STATUS
+#define CX_CORO_STATUS
+typedef enum {
+    CX_CORO_FINISHED = 0, CX_CORO_CANCELED,
+    CX_CORO_TERMINATED, CX_CORO_ACTIVE
+} Cx__CoroStatus;
+#endif
+
+struct Cxo_foo {
+    void * resume;              /* where to continue (`&&label`) */
+    volatile int cancel;        /* `terminate p;` sets this */
+    Cx__CoroStatus status;
+    struct work result;         /* the function's return type */
+    int i;                      /* hoisted local */
+};
+struct Cxo_inner { /* … int result; */ };
+struct Cxo_outer { /* … int result; struct Cxo_inner c; */ };
+
+void Cxo_foo__step(struct Cxo_foo *__cx_coro);
+struct Cxo_foo foo(void);
+
+void Cxo_foo__step(struct Cxo_foo *__cx_coro)
+{
+    if (__cx_coro->cancel) { __cx_coro->status = CX_CORO_CANCELED; __cx_coro->resume = 0; return; }
+    if (__cx_coro->resume) goto *__cx_coro->resume;
+    __cx_coro->i = 0;
+    for (__cx_coro->i = 0; __cx_coro->i < 3; ++__cx_coro->i) {
+        printf("attempt %d: not finished yet...\n", __cx_coro->i);
+        __cx_coro->resume = &&__cx_resume_1;
+        return;
+__cx_resume_1:;
+        if (__cx_coro->cancel) { __cx_coro->status = CX_CORO_CANCELED; __cx_coro->resume = 0; return; }
+    }
+    struct work w;
+    work__ctor(&w, 1, 2);
+    {
+        __cx_coro->result = w;
+        __cx_coro->status = CX_CORO_FINISHED;
+        __cx_coro->resume = 0;
+        return;
+    }
+}
+```
+
+- **`#[coro]` on a function** makes it a coroutine: the function *returns a
+  promise* (`struct Cxo_<mangled fn>`) instead of the declared type, and a step
+  function (`Cxo_<fn>__step`) resumes the body. `auto` still infers the
+  **result** — `auto foo()` becomes a promise whose `result` field is the type
+  of the returned expression. Callers write `auto p = foo();`; the promise type
+  has no Cx spelling. `#[coro]` anywhere but on a function is an error.
+- The **promise** is the coroutine's context: `resume` (the `&&label` to jump
+  to), `cancel` (a `volatile` flag), `status`, then `result` — present only when
+  the function is not `void` — then the parameters and the hoisted locals, in
+  declaration order. A field name that collides with the four bookkeeping names,
+  or with an already-hoisted local of an inner block, is emitted as `name__2`.
+- **Statements** available inside a coroutine:
+  - `yield;` / `yield expr;` — suspend. Status stays `active`, so the `await`
+    that drives the promise keeps stepping it. `yield expr;` publishes the value
+    into `result` immediately (a later `yield` overwrites it).
+  - `return expr;` — finish, publishing `result` and setting status `finished`.
+    A coroutine with more to do after the last statement gets an implicit
+    `status = finished; resume = 0; return;` appended.
+  - `terminate;` — return as-is with status `terminated`.
+  - `terminate p;` — the **external cancel**: sets `p.cancel = 1` on another
+    promise. Unlike `yield` and a bare `terminate;`, it is also valid outside a
+    coroutine.
+  - `await ( p );` — drive the promise `p` to completion. Also valid in a plain
+    function (a caller is an ordinary loop, no scheduler).
+- **`await` forms.** `await ( p );` is
+  `while (p.status == CX_CORO_ACTIVE) { …; Cxo_x__step(&p); }`.
+  `await ( a || b );` (any-of) steps `a` and `b` alternately, left to right, and
+  stops as soon as one is done — the other is left `active`, so it can be
+  awaited later or dropped. `await ( a && b );` (all-of) drives `a` to
+  completion, then `b`. Both are lowered to plain loops, so there is **no C
+  short-circuit**: exactly the wanted any/all semantics.
+- **Cancellation is checked at every resume point**: at the step entry, after
+  each `yield`'s resume label, and on every `await` iteration (a coroutine
+  blocked on `await` never reaches a `yield`). The flag is `volatile`, so an ISR
+  may set it. Canceling sets status `canceled`, clears `resume`, and marks every
+  promise the coroutine was driving `cancel = 1` in turn. A canceled coroutine
+  never reaches its `return`, so its `result` keeps its last value (zeroed if it
+  never returned).
+- **Hoisting — locals whose live range spans a suspension live in the promise.**
+  `resume` is a *code* address: after a `yield`'s `return` the frame is gone, so
+  resuming jumps into code whose stack locals no longer exist. Stackful
+  coroutines would need a per-coroutine stack (`setjmp`/`longjmp`, `ucontext`),
+  which is non-portable and too costly for embedded, so the transpiler hoists:
+  - **parameters** are always live across the whole body, so every parameter is
+    a promise field;
+  - a **local** is hoisted when its remaining block scope (to the end of the
+    enclosing block, nested blocks included) contains a `yield`/`await`; a local
+    declared *after* the last suspension stays on the stack (its initializer may
+    still read a hoisted one);
+  - a hoisted local is only ever touched through `__cx_coro->field`, so the
+    `await`/`yield` loops and the `for`/`while`/`switch` bodies are plain Cx —
+    the body lowers to a resumable function, not to a state machine.
+- **RAII across a suspension falls out of hoisting.** A hoisted destructible
+  object has no C local and no `cleanup` attribute: its constructor runs once
+  (on the first step) and a single `<Type>__dtor(&__cx_coro->field)` is emitted
+  at the coroutine's exit, in reverse field order. A local whose scope holds no
+  suspension keeps normal RAII — its destructor runs before the `yield`-return.
+- A **`void` coroutine** has no `result` field, so `yield expr;` / `return
+  expr;` are errors; `terminate;` or a bare `return;` is how it ends.
+- **Paired `.hx`/`.cx`.** The promise layout depends on the body (the hoisted
+  locals), so a body-less `#[coro]` declaration in the header forward-declares
+  `struct Cxo_<fn>;` and the `.cx` defines it, right before its prototypes.
+- **Compiler requirement.** Resume points are GCC/Clang **computed goto**
+  (`&&label` / `goto *ptr`), so the generated C needs a GNU-compatible compiler
+  (`-std=gnu11` or later). MSVC is not supported, and a non-GNU/Clang compiler
+  would need the compiler kind passed to `cx` (not implemented).
+
+**Diagnostics** — rejected with an error, all from the coroutine pass:
+`#[coro]` on a non-function; `yield` outside a `#[coro]` function; a bare
+`terminate;` outside a coroutine (`terminate p;` is the cancel form and is
+fine); `yield`/`return` carrying a value in a `void` coroutine; `await` whose
+operand is not a promise variable; `await (a || b)` / `await (a && b)` with an
+operand that is not a promise variable. `tests/golden/coro.cx` is the positive
+test.
+
+**Limitations.**
+
+- `await` is a **statement**, not an expression, and its operand must be a
+  promise **variable** — the promise has to outlive the suspensions, so
+  `await (foo());` is rejected (write `auto p = foo(); await ( p );`).
+- `||` / `&&` take exactly **two** promise variables; a longer chain is not
+  folded into one combinator.
+- There is no **race** that abandons the loser: `||` leaves it `active` for a
+  later `await`, and abandoning it is the explicit `terminate p;`.
+- The promise type is **TU-local** (its layout is known only where the body is),
+  so sharing a coroutine across TUs goes through the paired `.hx`/`.cx` model.
+- **No move semantics** (see §2 and `technical.md` §7): `result` is a plain
+  assignment at the coroutine's exit, so a `result` of a destructible-by-value
+  type is fragile, and an RAII local returned **by value** from a coroutine is
+  broken — the existing no-move rule, not a coroutine rule.
+- Only the `#[coro]` attribute spelling exists; a bare `coro` prefix, `await` in
+  expression position and promise-returning `await` operands are on the
+  [`roadmap.md`](./roadmap.md).
+
+A runnable end-to-end example (all-of/any-of, a struct result, cancel, a hoisted
+local) lives in `tests/example_coro/` (`make run`); `tests/golden/coro.cx` is the
+golden test that covers stacking, `terminate;`, RAII across a suspension and the
+cancel paths.

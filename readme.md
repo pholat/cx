@@ -5,9 +5,10 @@
 Cx transpiles `.cx` / `.hx` sources to **portable C** that any normal toolchain
 (GCC, Clang, `arm-none-eabi-gcc`) compiles, using
 `__attribute__((cleanup))` for RAII. It adds namespaces, C++-style
-constructors/destructors, static traits, attributes, and `macro_rules!`-style
-macros — and ships a language server that shares the exact parser + symbol table
-the transpiler uses.
+constructors/destructors, static traits, attributes, `macro_rules!`-style
+macros, and stackless coroutines (`#[coro]` with `yield` / `await` /
+`terminate`) — and ships a language server that shares the exact parser + symbol
+table the transpiler uses.
 
 ## How it works
 
@@ -61,6 +62,9 @@ make ci         # build + tests + output compare + fuzz
 
 A runnable, end-to-end example (generated C + RAII + a klib-backed list) lives
 in [`tests/example/`](./tests/example): `make run` there after building `./cx`.
+The coroutine example (`#[coro]`, `await ( a && b )`) lives in
+[`tests/example_coro/`](./tests/example_coro), the `sm` state-machine example in
+[`tests/example_sm/`](./tests/example_sm).
 
 ## Documentation
 

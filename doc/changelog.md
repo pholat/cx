@@ -881,3 +881,64 @@ and `sh tests/run.sh compare` stayed byte-identical after every stage.
   Regenerate the reference (`sh tests/run.sh save`) so `compare` has the two new
   `ool` entries.
 
+### Session 2026-11-12 (coroutines — `#[coro]` / `yield` / `await` / `terminate`)
+
+The roadmap's `### Coroutine` design landed. **Stackless**: resume points are
+GCC/Clang computed goto (`&&label` / `goto *ptr`), the same compiler family the
+RAII `cleanup` attribute already requires.
+
+* **Surface.** `#[coro]` on a function — lexer `YIELD` / `AWAIT` / `TERMINATE`;
+  a `coro_stmt` alternative in `stmt` (`grammar/parser.y`) building
+  `CX_NODE_CORO_YIELD` / `_AWAIT` / `_TERMINATE` through `cx_coro_stmt`
+  (`coro_parser.h`). Inside a coroutine: `yield;` / `yield expr;`,
+  `return expr;`, `terminate;` (returns as-is with status `terminated`), and
+  `terminate p;` — the external cancel, which is also valid in a plain function.
+  `await ( p );`, `await ( a || b );` (any-of) and `await ( a && b );` (all-of)
+  are statements and work in plain functions too.
+* **The promise.** A coroutine returns a **promise** — a synthetic struct
+  `Cxo_<mangled fn>` holding `resume` (the `&&label`), `cancel` (a `volatile
+  int`), `status` (`Cx__CoroStatus`), `result` (only when the return type is not
+  `void`), then the parameters and the hoisted locals. `auto p = foo();` infers
+  the promise: the `collect` hook retypes the function **symbol**, while the
+  function *node* keeps the result type its `auto` inference produced (a new
+  `n->promise` guard in `receivers.c`'s `infer_auto`; `local_type` types a bare
+  local identifier so a local's declared type resolves without a symbol-table
+  entry). Codegen emits the status enum once per TU (behind `CX_CORO_STATUS`),
+  the struct in the struct phase, and a step function (`Cxo_<fn>__step`) plus
+  the promise-returning entry function in the body phase. With a paired
+  `.hx`/`.cx` the body-less declaration only forward-declares `struct Cxo_<fn>;`;
+  the `.c` emits the layout before its prototypes.
+* **Lowering.** `yield` → `resume = &&label; return;` + label + cancel check;
+  `return` / `terminate;` → `result` (if any) + status + `resume = 0` + one
+  explicit `<T>__dtor(&ctx->field)` per hoisted object + `return`; `await ( p )`
+  → `while (p.status == CX_CORO_ACTIVE) { <cancel check>; p__step(&p); }`.
+  `await ( a || b )` steps both alternately and stops at the first finished one
+  (the loser stays `active` — it is not a race and cancels nothing);
+  `await ( a && b )` drives both to completion. The `||` / `&&` forms lower in
+  the coroutine pass, not in the grammar, so the operands stay plain C operators.
+* **Hoisting / RAII.** Parameters and every local whose remaining block scope
+  contains a suspension become promise fields (a name colliding with the
+  bookkeeping fields or an inner block's hoisted local gets a `__2` suffix);
+  a local declared after the last suspension stays on the stack. A hoisted
+  destructible object runs its constructor once (on the first step) and gets
+  exactly **one** destructor call at the coroutine's exit, emitted in reverse
+  field order, so RAII across a `yield` needs no guard. The cancel flag is
+  checked at the step entry,
+  after every resume label and on every `await` iteration (a coroutine blocked
+  on `await` never reaches a `yield`); the flag is `volatile`.
+* **Diagnostics.** `#[coro]` on a non-function; `yield` / a bare `terminate;`
+  outside a `#[coro]` function; a value `yield`/`return` in a `void` coroutine;
+  `await` on something that is not a promise variable.
+* **Tests.** Golden `tests/golden/coro.cx` (stacking, `terminate;`, RAII across a
+  suspension, the `scoped` / `after` hoist boundaries, `||` / `&&`, external
+  cancel) and the runnable `tests/example_coro/` (`make run`, with its own
+  README). `tests/reference-output/coro.c` added (`sh tests/run.sh save`).
+* **Docs.** `language.md` §18 (new) plus §6 (the statements), §10 (`#[coro]`)
+  and §15 (keywords); `roadmap.md` — coroutines added to the §Status list, the
+  design section rewritten as landed (goal + the three approaches considered +
+  the implementation decisions that matter + the follow-ups; the C prototypes
+  dropped), item 4 gained the promise-member `gd` / completion polish;
+  `technical.md` §2 (layout), §5 (codegen phases), §6 (`cx_coro_pass` and
+  `local_type`), §7 (stackless gotcha); `integration.md` §1 (computed goto) and
+  §5 (limitations); `readme.md` (feature list + examples).
+

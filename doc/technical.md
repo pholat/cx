@@ -88,6 +88,7 @@ cx/
 │   │           enum/{enum_feature.{c,h},enum_parser.h}
 │   │           fsm/{fsm_feature.{c,h},fsm_parser.h}
 │   │           str/{str_feature.{c,h}} cast/{cast_feature.{c,h},cast_parser.h}
+│   │           coro/{coro_feature.{c,h},coro_parser.h}
 │   ├── lsp/    json.{h,c} lsp_internal.h transport.c documents.c server.c
 │   │           features/{diagnostics,symbols,definition,hover,completion,
 │   │                     signature,occurrences,nav}.c
@@ -97,7 +98,10 @@ cx/
 │   ├── run_one.sh              # single-file inner loop
 │   ├── reference-output/       # saved cx outputs for `run.sh compare`
 │   ├── golden/                 # *.cx, *.hx, *.fail.cx, std_*.hx modules
-│   └── example/                # standalone runnable app
+│   ├── example/                # standalone runnable app
+│   ├── example_coro/           # runnable coroutine app (`#[coro]` / `await`)
+│   ├── example_sm/             # runnable `sm` app
+│   └── fuzz/                   # macro + parser fuzzing (`make fuzz`)
 └── submodules/klib/            # git submodule (header-only C containers)
 ```
 
@@ -258,6 +262,20 @@ Details:
   `m.process_event(ev)` lowers to `Machine__process_event(&m, ev)`. All FSM C
   names are bare (not namespace-mangled); `emit_type` emits the machine name
   as-is.
+- **Coroutines** (`src/features/coro/`, `coro_collect` + `coro_emit`). A
+  `#[coro]` function emits a **synthetic promise struct** (`struct Cxo_<mangled
+  fn>`: `resume` / `cancel` / `status` / `result` when non-`void` / parameters /
+  hoisted locals), a **step** function (`Cxo_<fn>__step`, resumed with
+  `goto *resume` + `&&label`) and the user-facing function, which returns a
+  fresh promise by value. The feature's `emit` hook emits the two prototypes in
+  phase 2 and the bodies in phase 4 (`emit_step_def` / `emit_init_def`); the
+  promise struct itself goes through the ordinary struct phase (the pass appends
+  its node to the TU), and the `CX_CORO_*` status enum (`Cx__CoroStatus`) is
+  emitted once per TU behind `CX_CORO_STATUS` in phase 0. In a paired `.c` (phases 0–1 skipped) the owning
+  function's phase-2 hook emits the struct before the prototypes, and a
+  body-less declaration only forward-declares `struct Cxo_<fn>;`. Codegen only
+  handles `yield` and the `terminate p;` cancel: `await` is an ordinary `while`
+  loop by then.
 - File-scope constructor calls are not supported (emitted as a comment).
 
 ---
@@ -290,6 +308,16 @@ receiver resolution; `diagnostics.c` the call/attribute checks (sharing
   temporary of the source struct plus one typed declaration per target. The
   source type comes from `expr_type` (so locals/params work); positional targets
   take fields in declaration order, `=>[…]` selects by name;
+- `cx_coro_pass` (`src/features/coro/`, `language.md` §18) runs after
+  `cx_sema_receivers_pass` and before the check passes. The feature's `collect`
+  hook (`coro_collect`) has already registered the synthetic promise struct and
+  made the function's **symbol** type the promise (so `auto p = foo();` infers
+  it); the pass then hoists resume-spanning parameters/locals into that struct
+  and lowers `yield` / `await` / `terminate` / `return`, and finally appends the
+  promise structs to the TU — after `collect`, so they are never registered
+  under a namespace. `receivers.c`'s `local_type` (used by `infer_type`) types a
+  bare local identifier, so a promise-typed local resolves without a
+  symbol-table entry.
 - `check_macro_requires` (conform.c) verifies **checked `requires`**: for each
   binding the macro expander recorded on the TU (`CxMacroMap`), the required
   trait must exist, and then:
@@ -334,12 +362,25 @@ Read this before changing the grammar/lexer.
   grammar, sema and codegen lives in one `src/features/<name>/` module behind
   the `collect`/`emit` hooks in `feature.h`. The grammar's feature rules are
   thin hooks that build the node (`enum_parser.h`, `fsm_parser.h`,
-  `cast_parser.h` — `#include`d by `parser.y`'s `%code`), the `collect` hook adds
-  the feature's symbols, and the `emit` hook emits its code in a codegen phase.
-  Enum, `sm`, `#[str]` and `cast` are registered in `src/features/registry.c`;
+  `cast_parser.h`, `coro_parser.h` — `#include`d by `parser.y`'s `%code`), the
+  `collect` hook adds the feature's symbols, and the `emit` hook emits its code
+  in a codegen phase. Enum, `sm`, `#[str]`, `cast` and `coro` are registered in
+  `src/features/registry.c`;
   add a new feature there and give it a directory. (Splitting a feature's code
   out of the shared tree is what keeps `parser.y`, `collect.c` and the emitters
   from growing one edit at a time.)
+- **Coroutines are stackless** (`src/features/coro/`, `language.md` §18).
+  Resume points are GCC/Clang computed goto (`&&label` / `goto *ptr`), so the
+  generated C is not portable to MSVC and the compiler kind is not passed to
+  `cx`. Locals live in the promise struct — the pass hoists the parameters and
+  every local whose remaining block scope contains a suspension — because after
+  a `yield`'s `return` the frame is gone; stackful coroutines would need a
+  per-coroutine stack. The promise struct is **synthetic**: `collect` registers
+  it and retypes the function symbol, while the function *node* keeps the real
+  result type (`infer_auto` skips the symbol update for a node with `promise`),
+  and the struct is appended to the TU after the pass. `yield` lowers to
+  `resume = &&label; return;` with a `volatile`-flag cancel check after the
+  label, so every resume point is also a cancellation point.
 - **Type-name lexer hack** (`CxTypeSet`, `src/typeset.c`). To disambiguate
   `T *x` from `a * b`, the lexer returns `TYPE_NAME` for identifiers in a known
   set (built-ins + struct names). Struct names are registered by a **mid-rule

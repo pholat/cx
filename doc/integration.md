@@ -113,6 +113,12 @@ The generated destructors rely on the `cleanup` attribute, which is supported by
 **GCC and Clang** (including embedded GCC toolchains). Compile the generated C
 with `-std=gnu11` or later. MSVC is not supported.
 
+Coroutines ([`language.md`](./language.md) §18) additionally use **computed
+goto** (`&&label` / `goto *ptr`) for their resume points, which is the same two
+compilers. A file with no `#[coro]` function stays plain C in this respect, so a
+non-GNU toolchain can still take the rest of a project — only the coroutine
+translation units are affected.
+
 ---
 
 ## 2. Wiring it into a C build
@@ -279,6 +285,10 @@ Integration-relevant limitations (the full list is in
   function-pointer field keeps working).
 - **Macros cross `import` boundaries**, but hygiene is not implemented.
 - **`cleanup` is GCC/Clang only** (no MSVC).
+- **Coroutines** need GCC/Clang computed goto and stay **stackless**: `yield` /
+  `await` / `terminate` lower to a resumable step function driving a promise
+  struct whose layout depends on the body, so the promise type is TU-local and
+  travels through the paired `.hx`/`.cx` model (`language.md` §18).
 - **The LSP is lexical**: `documentHighlight` is same-file; `references` /
   `rename` cover every **open** document. A binding-aware rename and on-disk
   workspace indexing are pending.

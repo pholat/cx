@@ -25,8 +25,9 @@ method calls** (receiver-type tracking, **chained and computed receivers**), the
 **`do…while`** and the **conditional `?:`**, the **LSP**
 navigation/hover/completion/signature/occurrence features (read/write highlight
 kinds, doc comments on hover, cross-open-document references/rename), plus
-**enums** with **`#[str]`**, **`cast[T](expr)`**, **`sm` state machines**, and a
-**`macro_rules!`-generated static map** (`std/static_map.hx`).
+**enums** with **`#[str]`**, **`cast[T](expr)`**, **`sm` state machines**, a
+**`macro_rules!`-generated static map** (`std/static_map.hx`), and
+**coroutines** (`#[coro]` promises with `yield` / `await` / `terminate`).
 
 For the dated details of any item, see [`changelog.md`](./changelog.md). This
 file keeps only what is **next**.
@@ -41,7 +42,7 @@ is in **Refinement** below.
 | 1 | **Macro hygiene** (fresh-name renaming) and **non-greedy fragments** (so `($k:expr => $v:expr)` can be written). | Macro system |
 | 2 | **Doc comments on macro definitions** (`/// …`) for hover, and **LSP indexing of macro definitions**. | Macro system |
 | 3 | **Default method bodies** (`trait X { int f(self) { … } }`). | Traits |
-| 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy. | LSP |
+| 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy; **`gd`/completion through a promise member** (`a.result.a`, a promise's `resume`/`cancel`/`status`/`result` + hoisted locals). | LSP |
 | 5 | **Language surface**: the comma operator; `static`/`extern`/`inline` specifiers; array types; **scoped imports**; `defer`. | Language surface |
 | 6 | **Tooling / infrastructure**: **landed** (`cx compdb`, `cx new-feature`, `make fuzz`, `make ci`, `cx build -g` statement `#line`, paired out-of-line destructor + `.c`-only helper prototypes; the shared LSP position index is `src/lsp/features/nav.c`). | Tooling |
 | 7 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
@@ -80,6 +81,9 @@ is in **Refinement** below.
 - `codeAction` "implement missing trait method" from the trait's required set.
 - `positionEncoding` negotiation (UTF-16 columns); workspace symbols; call
   hierarchy.
+- **Promise members through a chain** — `gd`/hover on the final member of
+  `a.result.a` (the field's declarator), and completion after a promise variable
+  offering `resume` / `cancel` / `status` / `result` plus the hoisted locals.
 
 ### Language surface (also see `required-features.md`)
 
@@ -132,7 +136,7 @@ is in **Refinement** below.
 
 ### Landed extensions — remaining follow-ups
 
-These shipped (see [`language.md`](./language.md) §16–§17 and
+These shipped (see [`language.md`](./language.md) §16–§18 and
 [`changelog.md`](./changelog.md)); only the follow-ups remain:
 
 - **Static map** (`std/static_map.hx`) — add index access over the used slots
@@ -143,217 +147,75 @@ These shipped (see [`language.md`](./language.md) §16–§17 and
 - **`sm` state machines** — real hierarchical/parallel semantics (currently
   flattened), per-state entry/exit hooks, and the planned trait interfaces for
   transitions. `#[str]` on an enum is complete.
+- **Coroutines** — see the section below.
 
-### Coroutine
+### Coroutines — landed 2026-11-12 (follow-ups only)
 
-**Goal.** A coroutine is marked `#[coro]` (or `coro`) and returns a **promise**:
-`{ handle to the coro + its context, status: { finished, canceled, terminated,
-active }, result: <the function's return type> }`. Any status but `active` means
-the coro is done, so it completes the `await`. It must be **stackable** (a coro
-can call/await another coro), must accept **any Cx/C syntax** inside, and must be
-**fully deterministic**. It runs on an embedded target, so a `volatile`-typed
-**cancel** flag is required: it ends the coro with a garbage result but a
-finished status.
+`#[coro]` (`yield` / `await` / `terminate`) shipped. Surface and lowering:
+[`language.md`](./language.md) §18; session: [`changelog.md`](./changelog.md);
+runnable example: `tests/example_coro/`; golden test: `tests/golden/coro.cx`.
 
-**Approach — `goto` + `&&label` (GCC labels-as-values).** Three known ways to
-write coros in C:
+**Goal.** A coroutine is marked `#[coro]` and returns a **promise** — the handle
+to the coro plus its context (status, result, parameters) — where any status but
+`active` means the coro is done and completes the `await`.
 
-1. **Contiki-style macros** (line-number `switch` cases) — can't nest, so it
-   can't take arbitrary C syntax. Rejected.
-2. **Per-coro state machine** — correct but too taxing to write by hand. Not
-   selected for now.
-3. **`goto` + `&&label`** — the least taxing, and Cx already relies on a
-   GCC/Clang extension for RAII (`__attribute__((cleanup))`), so the extension
-   cost is already paid. Selected.
+**Approaches considered.**
 
-Portability: a non-GNU/Clang compiler would need the compiler kind passed to
-`cx`; not supported yet.
+- **Contiki-style macros** (line-number `switch` cases) — cannot nest, so they
+  cannot take arbitrary C syntax. Rejected.
+- **Per-coro state machine** — correct, but too taxing to write by hand. Not
+  selected.
+- **`goto` + `&&label`** (GCC/Clang computed goto) — the least taxing, and Cx
+  already relies on a GCC/Clang extension for RAII
+  (`__attribute__((cleanup))`), so the extension cost was already paid.
+  Selected.
 
-The basic C implementation this lowers toward:
+**Implementation decisions that matter.**
 
-```
-#include <stdio.h>
+- **Locals live in the promise, not on the stack.** `&&label` is a *code*
+  address: after a `yield`'s `return` the frame is gone, so resuming jumps into
+  code whose stack locals no longer exist. Stackful coros
+  (`setjmp`/`longjmp`, `ucontext`, a hand-rolled stack swap) need a per-coro
+  stack — non-portable, too costly for embedded. So the pass **hoists**:
+  - **parameters** are always live across the body, so each becomes a field;
+  - a **local** is hoisted when its remaining block scope (to the end of the
+    enclosing block, nested blocks included) contains a suspension; a local
+    declared *after* the last suspension stays on the stack;
+  - the field name is the local's name, suffixed `__2` when it collides with the
+    bookkeeping fields (`resume`/`cancel`/`status`/`result`) or an
+    already-hoisted local of an inner block;
+  - a stacking coroutine's own promise is just another hoisted field of the
+    caller's promise.
+- **RAII across a `yield` falls out of hoisting; no explicit guard.** A hoisted
+  destructible object has no C local and no `cleanup` attribute: its constructor
+  runs once (first step), and one `<T>__dtor(&ctx->field)` is emitted at the
+  coro's exit in reverse field order. A local whose scope holds no suspension
+  keeps normal RAII (its dtor runs before the yield-return).
+- **Cancel is checked at every resume point, not only at `yield`.** A coro
+  blocked on `await` never reaches a `yield`, so the check sits at the step
+  entry, after every resume label and on every `await` iteration; the flag is
+  `volatile` (an ISR may set it). A canceled coro gets status `canceled`, clears
+  `resume`, and marks every promise it was driving `cancel = 1` in turn.
+- **`||` / `&&` on promises lower in sema, not in the grammar.** They stay C
+  operators; the coroutine pass rewrites `await (a || b)` / `await (a && b)`
+  into a step loop over the two promises. Becoming a loop drops C
+  short-circuiting — exactly the wanted any/all semantics. `||` leaves the loser
+  `active` (it is not a race and cancels nothing; `terminate p;` is the explicit
+  cancel).
+- **The promise struct is synthetic** — registered by the feature's `collect`
+  hook (so `auto p = foo();` types as the promise) and appended to the TU after
+  the pass, so `collect` never registers it under a namespace. Its layout
+  depends on the body, so only the file holding the body defines it; a body-less
+  declaration in a `.hx` forward-declares `struct Cxo_<fn>;`.
 
-typedef struct {
-    void* resume_ptr; // Stores &&label address
-    int i;            // Local state preserved across yields
-} Coro;
+**Remaining follow-ups.**
 
-// Macros for clean coroutine syntax
-#define CORO_BEGIN(c) if ((c)->resume_ptr) goto *(c)->resume_ptr;
-#define CORO_YIELD(c, val) do { \
-    label resume_label; \
-    (c)->resume_ptr = &&resume_label; \
-    return (val); \
-    resume_label:; \
-} while (0)
-#define CORO_END(c) (c)->resume_ptr = NULL;
-
-// Example coroutine using nested switch and loops freely
-int worker(Coro* c) {
-    CORO_BEGIN(c);
-
-    for (c->i = 0; c->i < 3; c->i++) {
-        // Nested switch works here—impossible with Duff's device!
-        switch (c->i) {
-            case 0: printf("Step zero\n"); break;
-            default: printf("Step %d\n", c->i); break;
-        }
-        CORO_YIELD(c, c->i * 10);
-    }
-
-    CORO_END(c);
-    return -1;
-}
-
-int main() {
-    Coro c = {0};
-    int val;
-    while ((val = worker(&c)) != -1) {
-        printf("Yielded: %d\n", val);
-    }
-    return 0;
-}
-```
-
-**Composition / scheduling (o1).** Chaining a parent pointer through the promise
-(one extra pointer per coro) lets a coro `await`/race sub-coros:
-
-```
-typedef struct {
-    Task base;
-    Task* branch_a;
-    Task* branch_b;
-    int winner; // 1 for A, 2 for B
-} AnyRace;
-
-Task* any_race_fn(Task* base) {
-    AnyRace* self = (AnyRace*)base;
-    CORO_BEGIN(self);
-
-    // Point both branches back to this race coordinator
-    self->branch_a->parent = (Task*)self;
-    self->branch_b->parent = (Task*)self;
-    self->winner = 0;
-
-    while (true) {
-        // Step Branch A once
-        Task* next_a = self->branch_a->step(self->branch_a);
-        if (next_a == (Task*)self) {
-            // Branch A finished and returned to us!
-            self->winner = 1;
-            self->branch_b->resume_ptr = NULL; // Cancel Branch B
-            break;
-        }
-        self->branch_a = next_a; // Update in case A awaited a sub-task
-
-        // Step Branch B once
-        Task* next_b = self->branch_b->step(self->branch_b);
-        if (next_b == (Task*)self) {
-            // Branch B finished and returned to us!
-            self->winner = 2;
-            self->branch_a->resume_ptr = NULL; // Cancel Branch A
-            break;
-        }
-        self->branch_b = next_b; // Update in case B awaited a sub-task
-
-        // Neither finished yet; yield back to main event loop
-        CORO_YIELD(self);
-    }
-
-    CORO_RETURN(self);
-}
-
-// Helper macro to race two tasks inside any parent coroutine
-#define CORO_ANY(parent, race_struct, task_a, task_b) do { \
-    (race_struct) = (AnyRace){ \
-        .base = { .step = any_race_fn }, \
-        .branch_a = (Task*)(task_a), \
-        .branch_b = (Task*)(task_b) \
-    }; \
-    CORO_AWAIT(parent, &(race_struct)); \
-} while (0)
-```
-
-**Resolved design points.**
-
-- **Locals live in the ctx — it's the only option.** `&&label` is a *code*
-  address, not a frame address: after a `yield`'s `return` the frame is gone, so
-  resuming jumps into code whose stack locals no longer exist. Keeping them on
-  the stack needs *stackful* coros (`setjmp`/`longjmp`, `ucontext`, or a
-  hand-rolled stack swap) — a per-coro stack, non-portable, too costly for
-  embedded. So the transpiler **hoists** resume-spanning locals into the ctx:
-  - hoist only locals whose **live range spans a `yield`/`await`**; a local used
-    between two resumes stays on the stack;
-  - temporaries never span a resume (resumes happen only at statements), so the
-    ctx doesn't need every intermediate value;
-  - overlapping-free lifetimes can share slots (register-allocation style) to
-    shrink the ctx.
-- **RAII across `yield` falls out of hoisting; no explicit guard.**
-  `__attribute__((cleanup))` fires on every `return`, and `yield` lowers to a
-  `return`, so a naive RAII local would be destroyed on each yield. But an RAII
-  local whose scope contains a `yield` is hoisted into the ctx by the rule
-  above; once hoisted there is no C local and no cleanup attribute, and a single
-  explicit `<Type>__dtor(&ctx->field)` is emitted at the coro's final exit. A
-  local whose scope does **not** contain a `yield` keeps normal RAII (its dtor
-  runs before any yield-return). No `coro_guard`, no thread-local, no
-  compiler-specific wrapper. Move semantics is irrelevant here — it's a
-  structural hoist, not a return problem.
-- **Cancel is checked at every resume point, not just `yield`.** A coro blocked
-  on `await` never reaches a `yield`, so a `yield`-only check misses cancel.
-  Inject the check after every resume label target and after every `await`
-  resume; the flag is `volatile`. `terminate coro;` is the external cancel.
-- **`||`/`&&` on promises lower in sema, not the grammar.** Keep them C
-  operators; when sema sees promise-typed operands it rewrites the node to
-  `_cx_any_of(a, b)` / `_cx_all_of(a, b)`. Left-assoc chains flatten to nested
-  binary calls — no variadic list. Becoming a call drops C short-circuiting,
-  which is exactly the wanted any/all semantics. The combined promise needs a
-  decided result type.
-
-**Surface syntax.**
-
-- `await ( coro )` — await one; `await ( a || b )` / `await ( a && b )` — any /
-  all (lowered as above).
-- `return` ends the coro and yields a value.
-- `yield` returns from the coro with status `active`.
-- `terminate` — inside a coro, returns the value as-is and sets status
-  `terminated`; `terminate coro;` sets the promise to `canceled`.
-
-Target surface:
-
-```
-struct work {
-    int a;
-    int b;
-    work(int ra, int rb) {
-        a = ra;
-        b = rb;
-    }
-};
-
-#[coro]
-auto foo()
-{
-    for (int i = 0; i < 5; ++i)
-    {
-        print("%d attempt: not finished yet...", i);
-        yield;
-    }
-    return work{a = 1, b = 2};
-}
-
-await ( coro );
-print( "coro result: %d", coro.result.a);
-```
-
-**Known limitations.** No move semantics yet, so the promise `result` is
-overwritten at the function end (fine for simple types). An RAII local returned
-**by value** from a coro is broken (the existing no-move rule; not
-coro-specific).
-
-**Difficulty.** High. It spans the lexer (new keywords
-`yield` / `await` / `terminate` / `coro`), the grammar (expression `await`,
-statement `yield`), sema (local hoisting / liveness), and a new
-`src/features/coro/` module (codegen with label-address resolution). Prototype
-the single-`yield` + hoisting path end-to-end before the `await` combinators and
-status transitions.
+- the bare `coro` prefix spelling (only `#[coro]` is implemented);
+- `await` in **expression** position, and awaiting a promise-returning
+  expression (`await (foo());` — a promise *variable* is required today);
+- a **race** helper that abandons the `||` loser (today it stays `active`);
+- sharing a promise across **TUs without** the paired `.hx`/`.cx` model (the
+  layout is TU-local), and a compiler-kind flag for non-GNU/Clang C;
+- editor polish around promises — `gd` through a chained receiver
+  (`a.result.a`), and completing `resume`/`cancel`/`status`/`result` + hoisted
+  locals after a promise variable (ordered item 4).
