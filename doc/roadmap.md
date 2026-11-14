@@ -42,7 +42,7 @@ is in **Refinement** below.
 | 1 | **Macro hygiene** (fresh-name renaming) and **non-greedy fragments** (so `($k:expr => $v:expr)` can be written). | Macro system |
 | 2 | **Doc comments on macro definitions** (`/// …`) for hover, and **LSP indexing of macro definitions**. | Macro system |
 | 3 | **Default method bodies** (`trait X { int f(self) { … } }`). | Traits |
-| 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy; **`gd`/completion through a promise member** (`a.result.a`, a promise's `resume`/`cancel`/`status`/`result` + hoisted locals). | LSP |
+| 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy. | LSP |
 | 5 | **Language surface**: the comma operator; `static`/`extern`/`inline` specifiers; array types; **scoped imports**; `defer`. | Language surface |
 | 6 | **Tooling / infrastructure**: **landed** (`cx compdb`, `cx new-feature`, `make fuzz`, `make ci`, `cx build -g` statement `#line`, paired out-of-line destructor + `.c`-only helper prototypes; the shared LSP position index is `src/lsp/features/nav.c`). | Tooling |
 | 7 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
@@ -81,9 +81,9 @@ is in **Refinement** below.
 - `codeAction` "implement missing trait method" from the trait's required set.
 - `positionEncoding` negotiation (UTF-16 columns); workspace symbols; call
   hierarchy.
-- **Promise members through a chain** — `gd`/hover on the final member of
-  `a.result.a` (the field's declarator), and completion after a promise variable
-  offering `resume` / `cancel` / `status` / `result` plus the hoisted locals.
+- **Chains through a computed receiver** — `a.result.a` resolves hop by hop, but
+  a hop whose receiver is computed (`f(x).a.`, `arr[i].a.`) stops the chain
+  (`cx_lsp_chain_at` only collects plain identifier segments).
 
 ### Language surface (also see `required-features.md`)
 
@@ -215,7 +215,4 @@ to the coro plus its context (status, result, parameters) — where any status b
   expression (`await (foo());` — a promise *variable* is required today);
 - a **race** helper that abandons the `||` loser (today it stays `active`);
 - sharing a promise across **TUs without** the paired `.hx`/`.cx` model (the
-  layout is TU-local), and a compiler-kind flag for non-GNU/Clang C;
-- editor polish around promises — `gd` through a chained receiver
-  (`a.result.a`), and completing `resume`/`cancel`/`status`/`result` + hoisted
-  locals after a promise variable (ordered item 4).
+  layout is TU-local), and a compiler-kind flag for non-GNU/Clang C.

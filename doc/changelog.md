@@ -942,3 +942,50 @@ RAII `cleanup` attribute already requires.
   `local_type`), §7 (stackless gotcha); `integration.md` §1 (computed goto) and
   §5 (limitations); `readme.md` (feature list + examples).
 
+### Session 2026-11-14 (LSP — receivers through a chain, promise members)
+
+The language server learns to type a **whole** `.`/`->` receiver chain, which
+closes the promise-editor items on the roadmap (no grammar, sema or codegen
+change, so the generated C is byte-identical).
+
+* **`cx_lsp_chain_at`** (`src/lsp/features/nav.c` + `nav.h`) — `cx_lsp_dot_at`
+  generalised from one hop to the whole receiver: for `a.result.a` the chain
+  `a.result` is copied out and the final member (`a`) separately. The chain is a
+  lookup key, so it is normalised (`->` becomes `.`, separator spacing dropped).
+  A receiver that is not a plain identifier chain (`arr[i].m`, `f(x).m`) returns
+  0, leaving those to `cx_lsp_dot_at` / `cx_lsp_computed_receiver_base`.
+* **`cx_lsp_chain_base`** — types the chain hop by hop: the first segment through
+  `cx_lsp_receiver_base` (locals/params/globals, repaired-reparse fallback
+  included), every later segment by `cx_sema_find_struct` plus the field's
+  declared type. A single-segment chain delegates straight to
+  `cx_lsp_receiver_base`, so single-hop behaviour is untouched.
+* **Callers.** `definition.c`'s member branch now resolves the chain, with the
+  method / field / `implements` scan factored into `resolve_struct_member` (shared
+  by all three cases) and the `recv.Trait->method` fallback keyed off the chain's
+  last segment; `hover.c`, `completion.c` and `signature.c` take the same swap.
+  `gd`/hover on the final member of `a.result.a` land on the payload struct's
+  field declarator, `a.result.` completes the nested struct's members, and
+  `o.p->get(` gets signature help.
+* **Promise members.** Completion after a promise variable — and after a chain
+  into its payload (`a.result.`) — offers `resume` / `cancel` / `status` /
+  `result` plus the hoisted locals; the synthetic `struct Cxo_<fn>` was already
+  registered by the coroutine `collect` hook with those fields as ordinary
+  `VAR_DECL` children, so only the chained-receiver typing was missing.
+* **No regressions.** A sweep of `definition` + `hover` + `completion` at every
+  identifier position of the 53 non-failing golden `.cx` files (58,978 LSP
+  results), old binary vs new, differs in exactly 3 positions — `coro.cx`
+  `coro.result.a` / `coro.result.b` and `chained.cx` `out.in.v` — all
+  improvements (null → resolved, general list → the exact member list).
+  `make ci` (build + `tests/run.sh` + `compare` + fuzz) is green.
+* **Editor.** `await` / `yield` / `terminate` joined the `cxKeyword` group in
+  `~/.config/nvim/syntax/cx.vim`; `coro` stays an identifier, since it is only
+  spelled inside `#[coro]`.
+* **Docs.** `lsp.md` — resolution order §3 (chained receiver), hover, completion
+  (chains + the promise contract), signature help, receiver recovery (the chain
+  walk, and the new note that the repaired reparse covers **the cursor's line
+  only**), known limitations (a chain stops at a computed receiver);
+  `integration.md` §6 ships the `syntax/cx.vim` + `ftdetect/cx.vim` snippets so
+  the guide and the editor files stay in sync; `roadmap.md` — the promise-member
+  polish leaves item 4 and the coroutine follow-ups, replaced by a "chain through
+  a computed receiver" follow-up.
+

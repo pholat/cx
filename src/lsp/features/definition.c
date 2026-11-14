@@ -31,6 +31,55 @@ static void write_location(CxBuf *out, const char *uri, const char *decl_file,
     cx_buf_free(&target);
 }
 
+/* Resolve a `member` of the struct `base`: the generated `Base__member` function
+ * (preferring a macro-definition origin), else a field declarator, else an
+ * `implements` trait. Returns 1 and writes the location when it resolves. */
+static int resolve_struct_member(CxSymbolTable *sema, CxMacroMap *map,
+                                 const char *uri, const char *base,
+                                 const char *member, CxSpan *found,
+                                 const char **found_file) {
+    char full[260];
+    snprintf(full, sizeof full, "%s__%s", base, member);
+    const char *origin_file = NULL;
+    const CxSpan *origin =
+        map ? cx_macro_map_find(map, full, &origin_file) : NULL;
+    CxSymbol *fn = cx_sema_find_function(sema, full);
+    if (origin) {
+        *found = *origin;
+        *found_file = origin_file ? origin_file : uri;
+        return 1;
+    }
+    if (fn && fn->decl) {
+        *found = fn->decl->span;
+        *found_file = fn->file ? fn->file : uri;
+        return 1;
+    }
+    CxSymbol *st = cx_sema_find_struct(sema, base);
+    CxNode *decl = st ? st->decl : NULL;
+    for (int i = 0; decl && i < decl->children.len; i++) {
+        CxNode *m = decl->children.items[i];
+        if (m->kind == CX_NODE_VAR_DECL) {
+            for (int k = 0; k < m->children.len; k++) {
+                CxNode *d = m->children.items[k];
+                if (d->name && !strcmp(d->name, member)) {
+                    *found = d->span;
+                    *found_file = st->file ? st->file : uri;
+                    return 1;
+                }
+            }
+        } else if (m->kind == CX_NODE_IMPLEMENTS && m->name &&
+                   !strcmp(m->name, member)) {
+            CxSymbol *tr = cx_sema_find_trait(sema, m->name);
+            if (tr && tr->decl) {
+                *found = tr->decl->span;
+                *found_file = tr->file ? tr->file : uri;
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 /* Go-to-definition. Resolution order:
  *   1. the identifier under the cursor, via the symbol table (preferring a
  *      macro-definition origin for a macro-generated name);
@@ -108,62 +157,28 @@ int cx_lsp_definition(CxBuf *out, const char *uri, const char *text, size_t len,
         }
     }
 
-    char recv[128], dmem[128];
+    char chain[128], dmem[128];
     if (!have && sema &&
-        cx_lsp_dot_at(text, line + 1, character + 1, recv, sizeof recv, dmem,
-                      sizeof dmem) &&
+        cx_lsp_chain_at(text, line + 1, character + 1, chain, sizeof chain,
+                        dmem, sizeof dmem) &&
         dmem[0]) {
-        /* `recv.method` -> `Type__method` (the receiver's type resolves it);
-         * otherwise the receiver may expose a field, a trait vtable pointer, or
-         * a trait method through the pointer (`recv.Trait->method`). */
+        /* `recv.member` / `recv->member`, including a chained receiver
+         * (`a.result.a`): the chain's type resolves the member to
+         * `Type__method` (the receiver's type names it), a struct **field**'s
+         * declarator, or a trait vtable pointer (jumping to the trait). */
         char base[128];
-        const char *bt =
-            cx_lsp_receiver_base(arena, tu, sema, text, uri, line + 1,
-                                 character + 1, recv, base, sizeof base);
-        if (bt) {
-            char full[260];
-            snprintf(full, sizeof full, "%s__%s", bt, dmem);
-            const char *origin_file = NULL;
-            const CxSpan *origin =
-                map ? cx_macro_map_find(map, full, &origin_file) : NULL;
-            CxSymbol *fn = cx_sema_find_function(sema, full);
-            if (origin) {
-                found = *origin;
-                found_file = origin_file ? origin_file : uri;
-                have = 1;
-            } else if (fn && fn->decl) {
-                found = fn->decl->span;
-                found_file = fn->file ? fn->file : uri;
-                have = 1;
-            }
-        }
-        if (!have && bt) {
-            CxSymbol *st = cx_sema_find_struct(sema, bt);
-            CxNode *decl = st ? st->decl : NULL;
-            for (int i = 0; decl && i < decl->children.len && !have; i++) {
-                CxNode *m = decl->children.items[i];
-                if (m->kind == CX_NODE_VAR_DECL) {
-                    for (int k = 0; k < m->children.len && !have; k++) {
-                        CxNode *d = m->children.items[k];
-                        if (d->name && !strcmp(d->name, dmem)) {
-                            found = d->span;
-                            found_file = st->file ? st->file : uri;
-                            have = 1;
-                        }
-                    }
-                } else if (m->kind == CX_NODE_IMPLEMENTS && m->name &&
-                           !strcmp(m->name, dmem)) {
-                    CxSymbol *tr = cx_sema_find_trait(sema, m->name);
-                    if (tr && tr->decl) {
-                        found = tr->decl->span;
-                        found_file = tr->file ? tr->file : uri;
-                        have = 1;
-                    }
-                }
-            }
-        }
+        const char *bt = cx_lsp_chain_base(arena, tu, sema, text, uri, line + 1,
+                                           character + 1, chain, base,
+                                           sizeof base);
+        if (bt)
+            have = resolve_struct_member(sema, map, uri, bt, dmem, &found,
+                                         &found_file);
         if (!have) {
-            CxNode *tmd = cx_sema_find_trait_method(sema, recv, dmem);
+            /* A trait method reached through a pointer (`recv.Trait->method`):
+             * the chain's last segment names the trait itself. */
+            const char *last = strrchr(chain, '.');
+            CxNode *tmd = cx_sema_find_trait_method(
+                sema, last ? last + 1 : chain, dmem);
             if (tmd) {
                 found = tmd->span;
                 char doc[512];

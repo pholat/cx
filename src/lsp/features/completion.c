@@ -58,8 +58,8 @@ int cx_lsp_completion(CxBuf *out, const char *uri, const char *text, size_t len,
                                  sizeof qual, member, sizeof member);
 
     char recv[128], dmem[128];
-    int dotted = cx_lsp_dot_at(text, line + 1, character + 1, recv, sizeof recv,
-                               dmem, sizeof dmem);
+    int dotted = cx_lsp_chain_at(text, line + 1, character + 1, recv,
+                                 sizeof recv, dmem, sizeof dmem);
 
     CxArena *arena = cx_arena_new();
     CxDiagList diags;
@@ -72,14 +72,15 @@ int cx_lsp_completion(CxBuf *out, const char *uri, const char *text, size_t len,
     int count = 0;
 
     /* After `recv.` / `recv->`, type the receiver (locals/params, else a global,
-     * with a repaired-reparse fallback for incomplete code); unresolved falls
-     * through to the general list. */
+     * with a repaired-reparse fallback for incomplete code) — `recv` may be a
+     * chain (`a.result.`, typed hop by hop). Unresolved falls through to the
+     * general list. */
     char recv_base[128];
     const char *recv_type = NULL;
     if (dotted && sema)
-        recv_type = cx_lsp_receiver_base(arena, tu, sema, text, uri, line + 1,
-                                         character + 1, recv, recv_base,
-                                         sizeof recv_base);
+        recv_type = cx_lsp_chain_base(arena, tu, sema, text, uri, line + 1,
+                                      character + 1, recv, recv_base,
+                                      sizeof recv_base);
     else if (sema)
         /* A computed receiver: `a.b().` / `f(x).` — type it by reparsing with
          * a marker method call. Returns NULL when the cursor is not after a
@@ -92,8 +93,10 @@ int cx_lsp_completion(CxBuf *out, const char *uri, const char *text, size_t len,
     CxSymbol *recv_struct = (recv_type && sema)
                                 ? cx_sema_find_struct(sema, recv_type)
                                 : NULL;
-    CxSymbol *recv_trait =
-        (!recv_type && dotted && sema) ? cx_sema_find_trait(sema, recv) : NULL;
+    const char *last = dotted ? strrchr(recv, '.') : NULL;
+    CxSymbol *recv_trait = (!recv_type && dotted && sema)
+                               ? cx_sema_find_trait(sema, last ? last + 1 : recv)
+                               : NULL;
 
     if (scoped) {
         /* After `Type::`, offer that type's generated members (`Type__member`)

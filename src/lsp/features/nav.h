@@ -31,6 +31,15 @@ int cx_lsp_scope_at(const char *text, int line, int column, char *qual,
 int cx_lsp_dot_at(const char *text, int line, int column, char *recv, size_t rn,
                   char *member, size_t mn);
 
+/* Like `cx_lsp_dot_at`, but keeps the **whole** receiver chain: for
+ * `a.result.a` / `a->result->a` the chain `a.result` goes into `chain` and the
+ * final member (possibly empty) into `member`. The chain is normalised as a
+ * lookup key (`->` becomes `.`, spaces around the separators are dropped). A
+ * receiver that is not a plain identifier chain (`arr[i].m`, `f(x).m`) is left
+ * to `cx_lsp_dot_at` / `cx_lsp_computed_receiver_base` and returns 0 here. */
+int cx_lsp_chain_at(const char *text, int line, int column, char *chain,
+                    size_t cn, char *member, size_t mn);
+
 /* Strip trailing pointer/space/array decoration so "File *" -> "File". */
 void cx_lsp_base_type(const char *type, char *buf, size_t n);
 
@@ -44,6 +53,17 @@ const char *cx_lsp_receiver_base(CxArena *arena, CxNode *tu,
                                  CxSymbolTable *sema, const char *text,
                                  const char *uri, int line, int column,
                                  const char *name, char *buf, size_t n);
+
+/* The base type name of the struct a dotted chain (`a.result`) denotes, or
+ * NULL. A single segment resolves like `cx_lsp_receiver_base` (local /
+ * parameter / global); each following segment resolves by looking the previous
+ * type up as a struct (`cx_sema_find_struct`) and reading the field's declared
+ * type. Copies the pointer-stripped type into `buf`. Lets a member access on a
+ * chained receiver (`a.result.a`) be typed. */
+const char *cx_lsp_chain_base(CxArena *arena, CxNode *tu, CxSymbolTable *sema,
+                              const char *text, const char *uri, int line,
+                              int column, const char *chain, char *buf,
+                              size_t n);
 
 /* Like `cx_lsp_receiver_base`, but for a *computed* receiver: when the 1-based
  * (line, column) sits just after a `.`/`->` whose receiver is an expression

@@ -176,6 +176,82 @@ int cx_lsp_dot_at(const char *text, int line, int col, char *recv, size_t rn,
     return 1;
 }
 
+/* See nav.h. Splits a `a.b.member` / `a->b->member` chain around the cursor. */
+int cx_lsp_chain_at(const char *text, int line, int col, char *chain, size_t cn,
+                    char *member, size_t mn) {
+    if (chain && cn) chain[0] = '\0';
+    if (member && mn) member[0] = '\0';
+    if (!text || line < 1 || col < 1 || !chain || !cn || !member || !mn)
+        return 0;
+
+    const char *p = text;
+    int ln = 1;
+    while (*p && ln < line) {
+        if (*p == '\n') ln++;
+        p++;
+    }
+    if (ln != line) return 0;
+    const char *ls = p;
+    const char *le = p;
+    while (*le && *le != '\n') le++;
+
+    const char *at = ls + (col - 1);
+    if (at < ls) at = ls;
+    if (at > le) at = le;
+
+    /* member: identifier covering (or ending just before) the cursor. */
+    const char *ms = at;
+    if ((ms >= le || !is_ident_char(*ms)) && at > ls && is_ident_char(*(at - 1)))
+        ms = at - 1;
+    const char *me = ms;
+    while (ms > ls && is_ident_char(*(ms - 1))) ms--;
+    while (me < le && is_ident_char(*me)) me++;
+    size_t mlen = (size_t)(me - ms);
+    if (mlen >= mn) mlen = mn - 1;
+    memcpy(member, ms, mlen);
+    member[mlen] = '\0';
+
+    /* Walk back over the `.`/`->`-joined receiver segments, collecting the start
+     * of each (rightmost first). A segment that is not a plain identifier —
+     * `arr[i].m`, `f(x).m` — stops the walk, so the caller falls back to the
+     * single-hop / computed-receiver path. */
+    const char *segs[64];
+    int nseg = 0;
+    const char *q = ms;
+    for (;;) {
+        const char *s = q;
+        while (s > ls && (s[-1] == ' ' || s[-1] == '\t')) s--;
+        if (s - ls >= 2 && s[-1] == '>' && s[-2] == '-') s -= 2;
+        else if (s - ls >= 1 && s[-1] == '.') s -= 1;
+        else break;
+        while (s > ls && (s[-1] == ' ' || s[-1] == '\t')) s--;
+        const char *e = s;
+        while (s > ls && is_ident_char(*(s - 1))) s--;
+        if (e == s) break; /* no identifier: not a chain */
+        if (nseg == (int)(sizeof segs / sizeof segs[0])) return 0; /* too deep */
+        segs[nseg++] = s;
+        q = s;
+    }
+    if (nseg == 0) return 0;
+
+    /* Write the segments in source order, joined with `.`: the chain is only a
+     * lookup key, so `->` normalises to `.` and the spacing is dropped. */
+    size_t len = 0;
+    for (int i = nseg - 1; i >= 0; i--) {
+        const char *s = segs[i];
+        if (i != nseg - 1) {
+            if (len + 1 >= cn) return 0;
+            chain[len++] = '.';
+        }
+        while (s < le && is_ident_char(*s)) {
+            if (len + 1 >= cn) return 0;
+            chain[len++] = *s++;
+        }
+    }
+    chain[len] = '\0';
+    return 1;
+}
+
 void cx_lsp_base_type(const char *type, char *buf, size_t n) {
     if (!buf || n == 0) return;
     size_t i = 0;
@@ -351,6 +427,58 @@ const char *cx_lsp_receiver_base(CxArena *arena, CxNode *tu, CxSymbolTable *sema
     cx_diaglist_free(&diags);
     free(fixed);
     return ok ? buf : NULL;
+}
+
+/* See nav.h. Types the struct a dotted chain denotes, hop by hop. */
+const char *cx_lsp_chain_base(CxArena *arena, CxNode *tu, CxSymbolTable *sema,
+                              const char *text, const char *uri, int line,
+                              int column, const char *chain, char *buf,
+                              size_t n) {
+    if (!buf || n == 0) return NULL;
+    buf[0] = '\0';
+    if (!chain || !chain[0]) return NULL;
+    /* A single segment is an ordinary receiver: a local/parameter/global. */
+    if (!strchr(chain, '.'))
+        return cx_lsp_receiver_base(arena, tu, sema, text, uri, line, column,
+                                    chain, buf, n);
+    if (!sema) return NULL;
+
+    char seg[128];
+    const char *p = chain;
+    size_t i = 0;
+    while (*p && *p != '.' && i + 1 < sizeof seg) seg[i++] = *p++;
+    seg[i] = '\0';
+
+    char cur[128];
+    if (!cx_lsp_receiver_base(arena, tu, sema, text, uri, line, column, seg, cur,
+                              sizeof cur))
+        return NULL;
+
+    while (*p == '.') {
+        p++;
+        i = 0;
+        while (*p && *p != '.' && i + 1 < sizeof seg) seg[i++] = *p++;
+        seg[i] = '\0';
+        if (!seg[0]) return NULL;
+        CxSymbol *st = cx_sema_find_struct(sema, cur);
+        CxNode *decl = st ? st->decl : NULL;
+        const char *ft = NULL;
+        for (int k = 0; decl && k < decl->children.len && !ft; k++) {
+            CxNode *m = decl->children.items[k];
+            if (m->kind != CX_NODE_VAR_DECL) continue;
+            for (int q = 0; q < m->children.len; q++) {
+                CxNode *d = m->children.items[q];
+                if (d->name && !strcmp(d->name, seg)) {
+                    ft = m->type;
+                    break;
+                }
+            }
+        }
+        if (!ft) return NULL;
+        cx_lsp_base_type(ft, cur, sizeof cur);
+    }
+    snprintf(buf, n, "%s", cur);
+    return buf;
 }
 
 /* Start of the 1-based numbered `line` in `text`. */

@@ -32,10 +32,13 @@ For `definition` / hover:
    generated function) or resolved as a `Trait::method` reference to the trait
    method declaration. `gd` on `new` in `IntMap::new()` jumps to the `new` token
    in the macro body; `gd` on `a` in `A::a` jumps to `a` in `trait A`.
-3. **A `recv.method` / `recv->method` member access** — the receiver's type (a
+3. **A `recv.member` / `recv->member` member access** — the receiver's type (a
    local/parameter, or a global) resolves it to `Type__method`, else to the
    struct **field**'s declarator, a **trait vtable pointer** (jumping to the
-   trait), or a trait method through the pointer (`recv.Trait->method`).
+   trait), or a trait method through the pointer (`recv.Trait->method`). The
+   **whole receiver chain** is typed, so `a.result.a` resolves the final hop too
+   (the chain is extracted by `cx_lsp_chain_at` and typed hop by hop by
+   `cx_lsp_chain_base`, both in `nav.c`).
 4. **A `macro_rules!` invocation at the cursor**
    (`cx_macro_map_find_invocation`) — `gd` on `define_int_map!` jumps to the
    `macro_rules!` definition. The recorded origin includes the **defining file**,
@@ -50,11 +53,12 @@ symbol's source file).
 ## Hover
 
 Hover resolves the same `Type::method` / `Trait::method` pair plus a
-`recv.method` member (via the receiver's type) and renders the full signature
-(`ret Type::method(params)`), preceded by the `//` doc comment above the
-declaration (`cx_lsp_doc_above`). A `recv.field` hovers as `<type> <field>`, a
-trait pointer as ``trait `T` (vtable pointer on `S`)``, and a local/parameter as
-`<type> <name>`.
+`recv.member` member (via the receiver's type, a chained receiver included) and
+renders the full signature (`ret Type::method(params)`), preceded by the `//` doc
+comment above the declaration (`cx_lsp_doc_above`). A `recv.field` hovers as
+`<type> <field>` — `a.result.a` shows the payload struct's `int a`, not the
+intermediate `result` — a trait pointer as ``trait `T` (vtable pointer on `S`)``,
+and a local/parameter as `<type> <name>`.
 
 ## Completion
 
@@ -63,7 +67,13 @@ trait pointer as ``trait `T` (vtable pointer on `S`)``, and a local/parameter as
   as `A::B`.
 - `recv.` / `recv->` offers the receiver type's members: instance methods
   (`Type__member`, resolved from `s->decl`), the struct's **fields**, and its
-  **trait vtable pointers**.
+  **trait vtable pointers**. `recv` may be a **chain** (`a.result.`), typed hop
+  by hop, so a nested struct's members are offered after the whole chain.
+- A **promise** receiver lists the promise contract — `resume`, `cancel`,
+  `status`, `result` (a non-`void` coroutine) — plus the coroutine's hoisted
+  locals, because the generated `struct Cxo_<fn>` is in the symbol table with
+  those fields as ordinary `VAR_DECL` children (see
+  [`language.md`](./language.md) §18).
 - `recv.Trait->` offers the trait's required methods.
 - After `Type::` the list shows the generated members as `Type::method`
   (`insertText` = the bare member).
@@ -79,9 +89,9 @@ pointers (fields are read straight from the struct's AST declaration).
 
 `textDocument/signatureHelp` (trigger characters `(` and `,`) finds the call's
 argument list (`cx_lsp_call_open_at` in `nav.c`), resolves the callee — `f`,
-`Type::method`, `recv.method` / `recv->method` — to `Type__method`, and renders
-the parameter list with the active parameter (dropping a `.`-method's hidden
-receiver).
+`Type::method`, `recv.method` / `recv->method` (over a chained receiver too) —
+to `Type__method`, and renders the parameter list with the active parameter
+(dropping a `.`-method's hidden receiver).
 
 ## Receiver-type recovery on incomplete code
 
@@ -92,9 +102,16 @@ because the live text is an **incomplete expression at the cursor** (typing
 `list.` makes the enclosing function fail to reduce, so the local's declaration
 is not in the AST), it reparses a copy of the document with the cursor's line
 completed by `__cx;` — the declarations *before* the cursor are untouched, so
-`list`'s declared type is recovered. `cx_sema_receiver_type` also types `self`
-(the enclosing struct) inside a constructor/destructor/`implements` method body,
-so `self.` completes/hovers/`gd`s the same way.
+`list`'s declared type is recovered. The repair covers **the cursor's line
+only**, so an unrelated syntax error elsewhere in the same body still hides its
+locals. `cx_sema_receiver_type` also types `self` (the enclosing struct) inside a
+constructor/destructor/`implements` method body, so `self.` completes/hovers/
+`gd`s the same way.
+
+For a **chain** the same recovery applies to the first segment:
+`cx_lsp_chain_base` types it with `cx_lsp_receiver_base` and then walks the
+remaining hops through `cx_sema_find_struct` and each field's declared type, so
+`a.result.` completes a promise's payload struct.
 
 ## Known limitations
 
@@ -105,6 +122,9 @@ so `self.` completes/hovers/`gd`s the same way.
   copy with a marker call (`cx_lsp_computed_receiver_base`), so its members are
   offered; receivers built from an untypable local subscript still fall back to
   the general list.
+- A chain resolves only as far as its hops do: an unknown intermediate type
+  (`a.unknown.`) yields no members, and a hop reached through a computed
+  receiver (`f(x).a.`) does not continue the chain.
 - `positionEncoding` is not negotiated (columns are byte offsets).
 - Macro definitions are not indexed (they are gone before the AST is built).
 - `semanticTokens`, inlay hints, workspace symbols, call hierarchy and the

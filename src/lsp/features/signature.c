@@ -37,8 +37,8 @@ int cx_lsp_signature_help(CxBuf *out, const char *uri, const char *text,
     char qual[128], member[128], recv[128], dmem[128];
     int scoped = cx_lsp_scope_at(text, oline, ocol, qual, sizeof qual, member,
                                  sizeof member);
-    int dotted = cx_lsp_dot_at(text, oline, ocol, recv, sizeof recv, dmem,
-                               sizeof dmem);
+    int dotted = cx_lsp_chain_at(text, oline, ocol, recv, sizeof recv, dmem,
+                                 sizeof dmem);
 
     if (scoped) {
         char full[260];
@@ -48,8 +48,8 @@ int cx_lsp_signature_help(CxBuf *out, const char *uri, const char *text,
     } else if (dotted && dmem[0]) {
         char base[128];
         const char *bt =
-            cx_lsp_receiver_base(arena, tu, sema, text, uri, oline, ocol, recv,
-                                 base, sizeof base);
+            cx_lsp_chain_base(arena, tu, sema, text, uri, oline, ocol, recv,
+                              base, sizeof base);
         if (bt) {
             char full[260];
             snprintf(full, sizeof full, "%s__%s", bt, dmem);

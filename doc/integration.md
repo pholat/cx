@@ -327,8 +327,55 @@ Cx highlighting is provided by a small Vim syntax file layered on the built-in C
 syntax (comments, strings, numbers, types and C keywords come from C):
 
 - `~/.config/nvim/syntax/cx.vim` — highlights `namespace`, struct
-  destructors (`~TypeName`), `::`, and the Cx keywords.
+  destructors (`~TypeName`), `::`, and the Cx keywords (including the coroutine
+  statements `await` / `yield` / `terminate`).
 - `~/.config/nvim/ftdetect/cx.vim` — maps `*.cx` and `*.hx` to the `cx`
   filetype.
 
-No tree-sitter parser is required.
+No tree-sitter parser is required. Keep the two files in sync with this guide:
+
+```vim
+" ~/.config/nvim/syntax/cx.vim
+" Vim syntax file for Cx (.cx / .hx) — the C extension language.
+" Cx is a thin extension over C (namespaces + RAII struct destructors), so start
+" from the C syntax — comments, strings, numbers, operators and C keywords — and
+" layer only the Cx-specific constructs on top.
+
+if exists("b:current_syntax")
+	finish
+endif
+
+" Reuse the C highlighter.
+runtime! syntax/c.vim
+unlet! b:current_syntax
+
+" Cx-specific keywords. `await` / `yield` / `terminate` are the coroutine
+" statements; `coro` is only spelled inside the `#[coro]` attribute, so it stays
+" an identifier.
+syntax keyword cxNamespace namespace
+syntax keyword cxKeyword   trait implements self
+syntax keyword cxKeyword   await yield terminate
+
+" Struct destructor: ~TypeName ('~' must be escaped in a Vim pattern).
+syntax match cxDestructor "\~[A-Za-z_][A-Za-z0-9_]*"
+
+" Scope separator in qualified names (a::b).
+syntax match cxScope "::"
+
+highlight def link cxNamespace  Statement
+highlight def link cxKeyword    Keyword
+highlight def link cxDestructor Identifier
+highlight def link cxScope      Special
+
+let b:current_syntax = "cx"
+```
+
+```vim
+" ~/.config/nvim/ftdetect/cx.vim
+" Map Cx sources/headers to the `cx` filetype (used for syntax + LSP).
+augroup cx_filetype
+	autocmd!
+	autocmd BufRead,BufNewFile *.cx setfiletype cx
+	autocmd BufRead,BufNewFile *.hx setfiletype cx
+augroup END
+```

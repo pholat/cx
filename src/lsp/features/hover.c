@@ -107,13 +107,14 @@ int cx_lsp_hover(CxBuf *out, const char *uri, const char *text, size_t len,
     }
 
     if (!sym && !tm && sema) {
-        char recv[128], dmem[128];
-        if (cx_lsp_dot_at(text, line + 1, character + 1, recv, sizeof recv,
-                          dmem, sizeof dmem) && dmem[0]) {
+        char chain[128], dmem[128];
+        if (cx_lsp_chain_at(text, line + 1, character + 1, chain, sizeof chain,
+                            dmem, sizeof dmem) &&
+            dmem[0]) {
             char base[128];
             const char *bt =
-                cx_lsp_receiver_base(arena, tu, sema, text, uri, line + 1,
-                                     character + 1, recv, base, sizeof base);
+                cx_lsp_chain_base(arena, tu, sema, text, uri, line + 1,
+                                  character + 1, chain, base, sizeof base);
             if (bt) {
                 char full[260];
                 snprintf(full, sizeof full, "%s__%s", bt, dmem);
@@ -145,12 +146,14 @@ int cx_lsp_hover(CxBuf *out, const char *uri, const char *text, size_t len,
                 }
             }
             /* A trait method reached through a pointer (`recv.Trait->method`):
-             * `recv` then names the trait itself. */
+             * the chain's last segment names the trait itself. */
             if (!sym && !tm && !member_md[0]) {
-                CxNode *tmd = cx_sema_find_trait_method(sema, recv, dmem);
+                const char *last = strrchr(chain, '.');
+                const char *tname = last ? last + 1 : chain;
+                CxNode *tmd = cx_sema_find_trait_method(sema, tname, dmem);
                 if (tmd) {
                     tm = tmd;
-                    snprintf(tqual, sizeof tqual, "%s", recv);
+                    snprintf(tqual, sizeof tqual, "%s", tname);
                 }
             }
         }
