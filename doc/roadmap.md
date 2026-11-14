@@ -210,9 +210,19 @@ to the coro plus its context (status, result, parameters) — where any status b
 
 **Remaining follow-ups.**
 
-- the bare `coro` prefix spelling (only `#[coro]` is implemented);
-- `await` in **expression** position, and awaiting a promise-returning
-  expression (`await (foo());` — a promise *variable* is required today);
-- a **race** helper that abandons the `||` loser (today it stays `active`);
-- sharing a promise across **TUs without** the paired `.hx`/`.cx` model (the
-  layout is TU-local), and a compiler-kind flag for non-GNU/Clang C.
+- coro:
+    - sharing a promise across **TUs without** the paired `.hx`/`.cx` model (the
+      layout is TU-local), and a compiler-kind flag for non-GNU/Clang C.
+    - the bare `coro` prefix spelling (only `#[coro]` is implemented);
+    - coro enums in *.hx header so that these could be used
+    - coro_reset - to reset coro state
+    - coro - internals scope moved to `<promise>.internal.value` instead
+      `<promise>.value` - i don't know if it has any worth, as it only adds more
+      types
+    - make await i.e. an recursive function - to not copy code around in the c body
+      but reuse one body
+    - `await` in **expression** position, and awaiting a promise-returning
+      expression (`await (foo());` — a promise *variable* is required today);
+    - a **race** helper that abandons the `||` loser (today it stays `active`);
+    - cant create a coro that returns nothing - auto shows grammar error, no type
+      should be treated as a viable option.

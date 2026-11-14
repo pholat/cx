@@ -32,7 +32,6 @@ namespace example_coro {
     struct work {
         int a;
         int b;
-
         work(int ra, int rb) {
             a = ra;
             b = rb;
@@ -60,7 +59,7 @@ namespace example_coro {
         return 5;
     }
 
-    // A longer coroutine, so it loses a race against `beta`.
+    // A longer coroutine
     #[coro]
     auto gamma()
     {
@@ -68,6 +67,18 @@ namespace example_coro {
         yield;
         yield;
         return 9;
+    }
+
+    // infinite coro that will be in race with gamma
+    #[coro]
+    auto dzeta()
+    {
+        int i;
+        while( 1 ) {
+            i++;
+            yield;
+        }
+        return i;
     }
 
     void report(char *label, int status)
@@ -122,6 +133,12 @@ namespace example_coro {
         terminate e;
         await ( e );
         printf("terminate e; -> status %d (canceled)\n", e.status);
+
+        auto f = gamma();
+        auto h = dzeta();
+        await ( f || h );
+        printf("f; -> status %d\n", f.status);
+        printf("h; -> status %d internal i counted: %d\n", h.status, h.i);
 
         return 0;
     }
