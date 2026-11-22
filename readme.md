@@ -1,14 +1,29 @@
 # Cx — a thin extension over C (namespaces · RAII · traits · macros)
 
-[-> lousy excuses why it happened <- ](./doc/human-thoughts-behind.md)
+Cx transpiles `.cx` / `.hx` sources to **portable C** that any normal toolchain (GCC, Clang, `arm-none-eabi-gcc`) compiles.
+Normal excludes: msvc or iarcc - which would require separate implementation for: RAII & coro.
 
-Cx transpiles `.cx` / `.hx` sources to **portable C** that any normal toolchain
-(GCC, Clang, `arm-none-eabi-gcc`) compiles, using
-`__attribute__((cleanup))` for RAII. It adds namespaces, C++-style
-constructors/destructors, static traits, attributes, `macro_rules!`-style
-macros, and stackless coroutines (`#[coro]` with `yield` / `await` /
-`terminate`) — and ships a language server that shares the exact parser + symbol
-table the transpiler uses.
+It adds syntax sugar over plain c which it compiles to. Any feature, if not mentioned othervise, can be used separatelly.
+- C++-style namespaces
+- static traits &  attributes for static type and interface checking
+- `macro_rules!` - rust style that can build on top of existing static traits and attributes.
+    - it's meant as a clean metaprogramming with optional interface checks for c
+- RAII ( implemented with: `__attribute__((cleanup))` and it's limitations )
+- struct bound methods
+    - RAII mentioned constructor and destructor included
+- `auto` type
+- stackless coroutines (`#[coro]` with `yield` / `await` / `terminate`) See: [coro](./tests/example_coro/README.md)
+- State machine as first class language citizen. See [sm](./tests/example_sm/README.md) .
+    - after creating/changing the SM the only thing to do is to fill in the guards and actions.
+    - The sm includes simple graphical editor with import & export: [fsm_play](https://github.com/pholat/fsm_play)
+- LSP that shares the exact parser + symbol table the transpiler uses.
+- Minimal containers support based on klib ( or example on how klib can be used with cx )
+
+The transpiler is build traditional way with yacc and bison. 
+It's heavilly influenced by my wishes what C would support ( see: [human thoughts behind](./doc/human-thoughts-behind.md) )
+and then any best feature I would love that the C extension would have influenced by nicest to use ones.
+
+The project is in alpha state, the features should be complete, but may have their own quirks.
 
 ## How it works
 

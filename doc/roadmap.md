@@ -47,6 +47,8 @@ is in **Refinement** below.
 | 6 | **Tooling / infrastructure**: **landed** (`cx compdb`, `cx new-feature`, `make fuzz`, `make ci`, `cx build -g` statement `#line`, paired out-of-line destructor + `.c`-only helper prototypes; the shared LSP position index is `src/lsp/features/nav.c`). | Tooling |
 | 7 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
 | 8 | **Struct-keyed maps** (user-supplied hash/equal pair) and a real **capacity/growth policy** for the container layer; then a `std` overview. | Containers / stdlib |
+| 9 | Managed memory pools - Adam Dunkels mmem style | Containers / stdlib |
+| 10 | For sm create h and c automatically from just hx file - no cx required, or add sm declaration | Language surface |
 
 ## Refinement
 
