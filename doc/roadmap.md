@@ -1,7 +1,10 @@
 # Cx — Roadmap
 
-> Living document. Update **this file** (not `technical.md`) when priorities or
-> the design direction change. `technical.md` §8 is just a pointer here.
+> Living document. Tracks **unfinished work only** — shipped features live in
+> [`technical.md`](./technical.md) and [`language.md`](./language.md), with the
+> dated history in [`changelog.md`](./changelog.md). Update **this file** when
+> priorities or the design direction change. `technical.md` §8 is just a
+> pointer here.
 >
 > Related: [`technical.md`](./technical.md) (implementation map),
 > [`language.md`](./language.md) (language surface),
@@ -9,28 +12,6 @@
 > [`macro-rules.md`](./macro-rules.md) (`macro_rules!` reference),
 > [`required-features.md`](./required-features.md) (remaining C/klib gaps),
 > [`changelog.md`](./changelog.md) (session-by-session history).
-
-## Status
-
-Implemented: **C interop** (`raw { … }`, `#include`, `NAME!(…)` passthrough),
-**static traits** (`trait`/`implements`), **attributes** (`#[…]`),
-**`macro_rules!`** (item/statement/expression position, repetitions incl.
-**nested**, `##`, `requires`, `$x:method`, `$x:block` / `$x:item`, imports),
-**checked trait requirements** (structs, primitives, function/method bindings),
-the **paired `.hx`/`.cx` model**, **`auto` return types**, **multiple value
-unpacking** (`auto [a, b] = f();`, `auto [a, c] = f()=>[a, c];`), **`.`/`->`
-method calls** (receiver-type tracking, **chained and computed receivers**), the
-**klib-backed container layer** (`std_*.hx` modules, owning variants, teardown,
-**`std/std.hx` `for!`**), **macros across `import` boundaries**,
-**`do…while`** and the **conditional `?:`**, the **LSP**
-navigation/hover/completion/signature/occurrence features (read/write highlight
-kinds, doc comments on hover, cross-open-document references/rename), plus
-**enums** with **`#[str]`**, **`cast[T](expr)`**, **`sm` state machines**, a
-**`macro_rules!`-generated static map** (`std/static_map.hx`), and
-**coroutines** (`#[coro]` promises with `yield` / `await` / `terminate`).
-
-For the dated details of any item, see [`changelog.md`](./changelog.md). This
-file keeps only what is **next**.
 
 ## Ordered items
 
@@ -44,19 +25,17 @@ is in **Refinement** below.
 | 3 | **Default method bodies** (`trait X { int f(self) { … } }`). | Traits |
 | 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy. | LSP |
 | 5 | **Language surface**: the comma operator; `static`/`extern`/`inline` specifiers; array types; **scoped imports**; `defer`. | Language surface |
-| 6 | **Tooling / infrastructure**: **landed** (`cx compdb`, `cx new-feature`, `make fuzz`, `make ci`, `cx build -g` statement `#line`, paired out-of-line destructor + `.c`-only helper prototypes; the shared LSP position index is `src/lsp/features/nav.c`). | Tooling |
-| 7 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
-| 8 | **Struct-keyed maps** (user-supplied hash/equal pair) and a real **capacity/growth policy** for the container layer; then a `std` overview. | Containers / stdlib |
-| 9 | Managed memory pools - Adam Dunkels mmem style | Containers / stdlib |
-| 10 | For sm create h and c automatically from just hx file - no cx required, or add sm declaration | Language surface |
+| 6 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
+| 7 | **Struct-keyed maps** (user-supplied hash/equal pair) and a real **capacity/growth policy** for the container layer; then a `std` overview. | Containers / stdlib |
+| 8 | Managed memory pools - Adam Dunkels mmem style | Containers / stdlib |
+| 9 | For sm create h and c automatically from just hx file - no cx required, or add sm declaration | Language surface |
 
 ## Refinement
 
 ### Containers / stdlib
 
-- **Struct-keyed maps + capacity policy.** String keys and `Set` landed
-  (`std_strmap.hx`, `std_set.hx` / `std_strset.hx`); remaining are struct keys
-  (which need a user hash/equal pair) and a real capacity/growth policy.
+- **Struct-keyed maps + capacity policy.** Remaining are struct keys (which need
+  a user hash/equal pair) and a real capacity/growth policy.
   `requires` bounds on primitives are checked against the built-in capability
   traits (`Hashable`, `Equatable`, `Comparable`, `Ordered`).
 
@@ -95,17 +74,11 @@ is in **Refinement** below.
 
 ### Tooling / infrastructure
 
-- **Landed 2026-11-10.** Compile database (`cx compdb`), fuzzing (`make fuzz` /
-  `tests/fuzz/`), `#line` polish (`cx build -g`), a CI target (`make ci`), the
-  `cx new-feature` scaffolder, and the paired `.hx`/`.cx` out-of-line destructor
-  + `.c`-only helper prototypes. See [`changelog.md`](./changelog.md) and
-  [`technical.md`](./technical.md) §3/§7.
 - `#line` for declarations that came from an *import* (they map to the importing
   file today), and a body-less *constructor* declaration (`Counter(int);` — the
   `(` collides with a function-pointer member; see `technical.md` §7).
 - LSP naming: the shared position index is
-  [`src/lsp/features/nav.c`](../src/lsp/features/nav.c) (`cx_lsp_word_at`,
-  `cx_lsp_node_at`, `cx_lsp_scope_at`, `cx_lsp_dot_at`, …) — the roadmap's
+  [`src/lsp/features/nav.c`](../src/lsp/features/nav.c) — the roadmap's old
   `query.c` was a working name; renaming it is cosmetic.
 
 ## Considered extensions (not committed)
@@ -131,86 +104,20 @@ is in **Refinement** below.
 - **Derived/blanket implementations** (e.g. auto-`Equatable` for POD structs).
 - **Receiver forms other than `self`** (`&self`, `self_`), which interacts with
   move semantics.
-- **Codebase refactor** — landed 2026-11-10 (split by feature and by concern:
-  `src/features/`, the `c_emitter`/`symbols`/`macro` splits, per-feature grammar
-  hooks, `tests/run_one.sh`). See [`changelog.md`](./changelog.md).
 
-
-### Landed extensions — remaining follow-ups
-
-These shipped (see [`language.md`](./language.md) §16–§18 and
-[`changelog.md`](./changelog.md)); only the follow-ups remain:
+### Extension follow-ups
 
 - **Static map** (`std/static_map.hx`) — add index access over the used slots
   and an optional built-in length/full check. (Struct-keyed *dynamic* maps still
-  need the user-supplied hash/equal pair from ordered item 8.)
+  need the user-supplied hash/equal pair from ordered item 7.)
 - **`cast[T](expr)`** — an optional second parameter carrying a compile-time
   check (e.g. a `sizeof` assertion).
 - **`sm` state machines** — real hierarchical/parallel semantics (currently
   flattened), per-state entry/exit hooks, and the planned trait interfaces for
-  transitions. `#[str]` on an enum is complete.
+  transitions.
 - **Coroutines** — see the section below.
 
-### Coroutines — landed 2026-11-12 (follow-ups only)
-
-`#[coro]` (`yield` / `await` / `terminate`) shipped. Surface and lowering:
-[`language.md`](./language.md) §18; session: [`changelog.md`](./changelog.md);
-runnable example: `tests/example_coro/`; golden test: `tests/golden/coro.cx`.
-
-**Goal.** A coroutine is marked `#[coro]` and returns a **promise** — the handle
-to the coro plus its context (status, result, parameters) — where any status but
-`active` means the coro is done and completes the `await`.
-
-**Approaches considered.**
-
-- **Contiki-style macros** (line-number `switch` cases) — cannot nest, so they
-  cannot take arbitrary C syntax. Rejected.
-- **Per-coro state machine** — correct, but too taxing to write by hand. Not
-  selected.
-- **`goto` + `&&label`** (GCC/Clang computed goto) — the least taxing, and Cx
-  already relies on a GCC/Clang extension for RAII
-  (`__attribute__((cleanup))`), so the extension cost was already paid.
-  Selected.
-
-**Implementation decisions that matter.**
-
-- **Locals live in the promise, not on the stack.** `&&label` is a *code*
-  address: after a `yield`'s `return` the frame is gone, so resuming jumps into
-  code whose stack locals no longer exist. Stackful coros
-  (`setjmp`/`longjmp`, `ucontext`, a hand-rolled stack swap) need a per-coro
-  stack — non-portable, too costly for embedded. So the pass **hoists**:
-  - **parameters** are always live across the body, so each becomes a field;
-  - a **local** is hoisted when its remaining block scope (to the end of the
-    enclosing block, nested blocks included) contains a suspension; a local
-    declared *after* the last suspension stays on the stack;
-  - the field name is the local's name, suffixed `__2` when it collides with the
-    bookkeeping fields (`resume`/`cancel`/`status`/`result`) or an
-    already-hoisted local of an inner block;
-  - a stacking coroutine's own promise is just another hoisted field of the
-    caller's promise.
-- **RAII across a `yield` falls out of hoisting; no explicit guard.** A hoisted
-  destructible object has no C local and no `cleanup` attribute: its constructor
-  runs once (first step), and one `<T>__dtor(&ctx->field)` is emitted at the
-  coro's exit in reverse field order. A local whose scope holds no suspension
-  keeps normal RAII (its dtor runs before the yield-return).
-- **Cancel is checked at every resume point, not only at `yield`.** A coro
-  blocked on `await` never reaches a `yield`, so the check sits at the step
-  entry, after every resume label and on every `await` iteration; the flag is
-  `volatile` (an ISR may set it). A canceled coro gets status `canceled`, clears
-  `resume`, and marks every promise it was driving `cancel = 1` in turn.
-- **`||` / `&&` on promises lower in sema, not in the grammar.** They stay C
-  operators; the coroutine pass rewrites `await (a || b)` / `await (a && b)`
-  into a step loop over the two promises. Becoming a loop drops C
-  short-circuiting — exactly the wanted any/all semantics. `||` leaves the loser
-  `active` (it is not a race and cancels nothing; `terminate p;` is the explicit
-  cancel).
-- **The promise struct is synthetic** — registered by the feature's `collect`
-  hook (so `auto p = foo();` types as the promise) and appended to the TU after
-  the pass, so `collect` never registers it under a namespace. Its layout
-  depends on the body, so only the file holding the body defines it; a body-less
-  declaration in a `.hx` forward-declares `struct Cxo_<fn>;`.
-
-**Remaining follow-ups.**
+### Coroutines — remaining follow-ups
 
 - coro:
     - sharing a promise across **TUs without** the paired `.hx`/`.cx` model (the
