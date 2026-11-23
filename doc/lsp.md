@@ -74,6 +74,11 @@ and a local/parameter as `<type> <name>`.
   locals, because the generated `struct Cxo_<fn>` is in the symbol table with
   those fields as ordinary `VAR_DECL` children (see
   [`language.md`](./language.md) §18).
+- A **state-machine** receiver (`m.` / `m->`) lists the generated API (`init`,
+  `reset`, `get_state`, `process_event`) and the machine struct's fields
+  (`state`, `ctx`, `guard_<g>`, `action_<a>`): a machine is not a struct symbol,
+  so `completion.c` resolves it through `cx_sema_find_fsm` and
+  `fsm_member_names` (see [`language.md`](./language.md) §17).
 - `recv.Trait->` offers the trait's required methods.
 - After `Type::` the list shows the generated members as `Type::method`
   (`insertText` = the bare member).

@@ -989,3 +989,44 @@ change, so the generated C is byte-identical).
   polish leaves item 4 and the coroutine follow-ups, replaced by a "chain through
   a computed receiver" follow-up.
 
+
+### Session 2026-11-23 (state machines — nested/parallel, `sm Name;`, namespaces)
+
+The `sm` feature gains real hierarchy, a header-only declaration form, namespace
+scoping and editor completion. Flat machines are untouched (the legacy emit is
+preserved byte-for-byte; `run.sh compare` is green).
+
+* **Nested and parallel states.** `state Name:` opens a composite whose body is
+  a brace section, a `| { … } | { … }` parallel-region list, or a run of
+  substate rows ending at the next sibling `state`. `fsm_parse_h`
+  (`src/features/fsm/fsm_feature.c`) builds a node tree (root index 0 + named
+  states + anonymous region nodes); `fsm_is_hierarchical` routes a body to it.
+  The struct gains `unsigned long long active` (a per-state bitset);
+  `process_event` walks the active leaves deepest-first, bubbling up the parent
+  chain, and dispatches to **every** active region of a parallel state.
+  `emit_fsm_funcs_h` emits the node tables (`__parent`/`__first`/`__next`/
+  `__kind`/`__pub`) and the `__enter`/`__clear`/`__to_entry`/`__is_leaf` helpers,
+  only the ones a machine uses. State names are unique machine-wide; a
+  referenced-but-undeclared name is auto-created as a simple state.
+* **Body-less `sm Name;`** (new lexer rule, `SM` with an empty body) references a
+  machine declared in an imported `.hx`. `emit_fsm_*` resolve the body through
+  `cx_fsm_body` and emit only the function bodies, so the paired `.cx` no longer
+  repeats the transition table. `tests/example_sm/sm.cx` was converted to this
+  form (program output unchanged); caveat: repeat the `#[str]` markers in the
+  `.cx` to get the `c_str` definitions there.
+* **Namespaces.** Generated C names are mangled (`app__Machine__State`,
+  `app__Machine__init`, …). Sema symbol names stay bare (so `.`-method calls
+  resolve); `cx_fsm_cname` (`fsm_feature.c`, called from `emit_type`/`emit_expr`)
+  rewrites a machine-derived spelling at emit time and `emit_type` mangles the
+  machine type, so the Cx spelling stays bare inside the namespace.
+* **Editor completion.** A machine receiver (`m.` / `m->`) now completes the API
+  (`init`/`reset`/`get_state`/`process_event`) and the fields (`state`, `ctx`,
+  `guard_<g>`, `action_<a>`); the FSM is not a struct symbol, so `completion.c`
+  gained an FSM branch backed by `fsm_member_names`.
+* **Tests.** Golden `tests/golden/fsm_hsm.cx` (nested + parallel), `fsm_ns.cx`
+  (namespace), `fsm_paired.{hx,cx}` (the `sm Name;` reference); references saved.
+  `make ci` (build + `tests/run.sh` + `compare` + fuzz) is green.
+* **Docs.** `language.md` §17 (rewritten: hierarchy, the paired `.hx`/`.cx`
+  reference, namespaces, editor support) and §15; `technical.md` §1, §5 and §7;
+  `roadmap.md` (ordered item 9 removed, the `sm` follow-up rewritten to the
+  remaining entry/exit hooks + trait interfaces); `tests/example_sm/README.md`.

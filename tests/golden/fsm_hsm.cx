@@ -1,0 +1,68 @@
+// `sm` with **nested** (`state …:`) and **parallel** (`| { … }`) states.
+//
+// `state run:` opens a composite; the two `| { … }` blocks are its parallel
+// regions, both active at once. Entering the composite activates every region;
+// an event is dispatched to each active region (deepest matching transition
+// first, bubbling up through the parents), so one event can advance several
+// regions. `[*]` is the enclosing scope's entry, `[any]` a catch-all.
+sm Machine {
+    [*] -> run : run / log_run
+    state run:
+    | {
+        [*] -> playing : play / log_play
+        playing -> [*] : done [can_stop] / log_done
+    }
+    | {
+        [*] -> listening : capture / log_capture
+        listening -> [*] : done / log_done
+    }
+}
+
+#[str] enum Machine::State;
+#[str] enum Machine::Event;
+
+int can_stop(Machine *m, Machine::State from, Machine::State to,
+             Machine::Event event) {
+    (void)from;
+    (void)to;
+    (void)event;
+    return *(int *)m->ctx;
+}
+
+void log_run(Machine *m, Machine::State from, Machine::State to,
+             Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_play(Machine *m, Machine::State from, Machine::State to,
+              Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_capture(Machine *m, Machine::State from, Machine::State to,
+                 Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_done(Machine *m, Machine::State from, Machine::State to,
+              Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+
+const char *state_name(Machine m) {
+    return Machine::State::c_str(m.get_state());
+}
+
+int run() {
+    int allowed = 1;
+    Machine m;
+    m.init(&allowed);
+    m.guard_can_stop = can_stop;
+    m.action_log_run = log_run;
+    m.action_log_play = log_play;
+    m.action_log_capture = log_capture;
+    m.action_log_done = log_done;
+
+    m.process_event(Machine::event::run);
+    m.process_event(Machine::event::play);
+    m.process_event(Machine::event::capture);
+    m.process_event(Machine::event::done);
+    return m.get_state();
+}

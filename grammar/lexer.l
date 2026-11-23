@@ -127,6 +127,23 @@ IDENT   [A-Za-z_][A-Za-z0-9_]*
     BEGIN(RAWCAP);
 }
 
+"sm"([ \t\r\n]+{IDENT})?[ \t\r\n]*";"  {
+    /* `sm Name;` — a body-less machine reference: the declarations live in an
+     * imported `.hx`; the `.cx` only asks for the generated function bodies. */
+    CxParseCtx *c = yyget_extra(yyscanner);
+    int i = 2; /* skip "sm" */
+    while (i < yyleng && (yytext[i] == ' ' || yytext[i] == '\t' ||
+                          yytext[i] == '\r' || yytext[i] == '\n')) i++;
+    int ns = i;
+    while (i < yyleng && (isalnum((unsigned char)yytext[i]) || yytext[i] == '_')) i++;
+    c->macro_name = (i > ns) ? cx_arena_strndup(c->arena, yytext + ns, (size_t)(i - ns))
+                             : "Sm";
+    yylval->macro.name = c->macro_name;
+    yylval->macro.args = "";
+    yylloc->last_column = yylloc->first_column + yyleng - 1;
+    return SM;
+}
+
 "sm"([ \t\r\n]+{IDENT})?[ \t\r\n]*"{"  {
     CxParseCtx *c = yyget_extra(yyscanner);
     int i = 2; /* skip "sm" */

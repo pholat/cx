@@ -436,7 +436,9 @@ Cx-introduced keywords are **lowercase full words** — no abbreviations
 their C spelling (`return`, `struct`, `typedef`, `sizeof`, `const`, …), since C
 compatibility is a goal. `yield`, `await` and `terminate` (§18) follow the
 lowercase-full-word rule; `coro` is not a keyword — it is only spelled inside
-the `#[coro]` attribute (§10).
+the `#[coro]` attribute (§10). `sm` is always followed by a machine name (and a
+`{` body, or `;` for a reference) (§17); inside an `sm` body `state` and `|` are
+structural and not reserved elsewhere.
 
 ## 16. Enums and `#[str]`
 
@@ -502,13 +504,20 @@ int run() {
 ```
 
 A `sm Name { … }` block is captured verbatim (like `raw { … }`) and expanded by
-codegen. Generated C uses cx-style `__` sub-namespacing off the machine name:
+codegen. The machine is **flat** when its body only holds `Src -> Dst` rows, and
+**hierarchical** when it uses `state Name:` sections and/or `| { … }` parallel
+regions (below). A body-less `sm Name;` is a **reference** to a machine declared
+in an imported `.hx` (see *paired `.hx`/`.cx`*). Generated C uses cx-style `__`
+sub-namespacing off the machine name (nothing else in the body is a keyword —
+`state` and `|` are only meaningful in this position):
 
 - `Name__State` / `Name__Event` enums; their values are
   `Name__state__<s>` (incl. `Name__state__entry`) and `Name__event__<e>`. In Cx
   the types are written with the qualified spelling `Name::State` / `Name::Event`
   (and can be used in callback signatures); events as `Name::event::<e>`,
-  states as `Name::state::<s>`.
+  states as `Name::state::<s>`. Every named state — simple or composite — gets a
+  member; hierarchical machines may also carry an anonymous region between two
+  named states.
 - `#[str] enum Name::State;` / `#[str] enum Name::Event;` opt in to the `c_str`
   name helpers, emitted after the machine declaration (before the functions):
   `Name::State::c_str(v)` / `Name::Event::c_str(v)` return the state/event
@@ -521,34 +530,109 @@ codegen. Generated C uses cx-style `__` sub-namespacing off the machine name:
   *user* context is the machine's `void *ctx` field (set by `init`).
 - `struct Name { Name__State state; void *ctx; Name__Guard guard_<g>; …;
   Name__Action action_<a>; … };` — one field per guard/action, **no fields for
-  events** (events are enum constants and are not assignable).
+  events** (events are enum constants and are not assignable). A hierarchical
+  machine adds `unsigned long long active;`, an **active-state bitset** (one bit
+  per state), since parallel regions can be active at once.
 - `Name__init(&m, ctx)`, `Name__reset(&m)`, `Name__get_state(&m)` and
   `Name__process_event(&m, event)` — the event is a `Name__Event` and
   `get_state` returns a `Name__State` (not an `int`). All four are also reachable
   as `.`-method calls (`m.init(ctx)`, `m.process_event(ev)`, `m.get_state()`).
+  On a hierarchical machine `get_state` returns a *representative* active state
+  (the most recently entered named state) — read `active` for the full set.
 
 Transition syntax:
 
 - `Src -> Dst : Event [Guard1, Guard2] / Action1, Action2` — the event and the
   guard/action lists are optional (`/` may be omitted).
-- `[*]` is the entry pseudo-state (`Name__state__entry`, the initial `state`);
-  `[any]` matches any state and is evaluated **last**, as a fallback;
-  `[current]` as a destination keeps the current state.
+- `[*]` is the entry pseudo-state of the enclosing scope (`Name__state__entry`
+  at the top level; the scope's entry when nested); `[any]` matches any state and
+  is evaluated **last**, as a fallback; `[current]` as a destination keeps the
+  current state.
 - A state machine follows the **first matching transition** rule: transitions are
   tried in definition order, and a failed guard chain falls through to the next.
 - A guard chain `g1, g2` requires `g1 && g1(m, event) && g2 && g2(m, event)` —
   an **unregistered** (NULL) guard counts as `false`, so the transition does not
   fire. Actions are called in order; an unregistered action is skipped.
-- A leading `|` marks a parallel state; sub-state blocks `State { … }` are
-  accepted and their transitions are flattened.
 - Event constants are written `Name::event::<e>` (lowered to
-  `Name__event__<e>`); the generated API names are bare, so `.`-method calls and
-  `Name::event::…` work in any namespace. The machine type itself is registered
-  as a type, so `Name m;` works.
-- This is a **first cut**: parallel states and sub-states are flattened (no
-  hierarchical semantics yet), and per-state entry/exit hooks are not generated.
-  The machine's C names are not namespace-mangled (unique machine names are
-  assumed); events/states get their scoping from the `Name__…` prefix.
+  `Name__event__<e>`); the machine type itself is registered as a type, so
+  `Name m;` works.
+
+### Nested and parallel states
+
+```cxc
+sm Machine {
+    [*] -> run : run / log_run
+    state run:
+    | {                                    // parallel region 1
+        [*] -> playing : play / log_play
+        playing -> [*] : done [can_stop] / log_done
+    }
+    | {                                    // parallel region 2
+        [*] -> listening : capture / log_capture
+        listening -> [*] : done / log_done
+    }
+}
+```
+
+- `state Name:` opens a **composite** state; it is named (`run`), so it is an
+  ordinary member of `Machine::State`, and its substates are members too
+  (`playing`, `listening`).
+- The section body is one of: a brace section `{ … }`, a `| { … } | { … }`
+  **parallel-region list**, or a run of substate rows that ends at the next
+  sibling `state` (or the enclosing `}`). Sections nest, so composites compose.
+- **Parallel** (`| …`): every region is active while the composite is active,
+  and a dispatched event reaches each active region.
+- **Dispatch.** Transition sources are tried deepest-first and **bubble up**
+  through the ancestors, so a composite can handle an event its active substate
+  did not. `[any]` runs only if nothing matched.
+- `[*]` names the enclosing scope's entry; `X -> [*]` returns to that scope's
+  entry (exits its active children).
+- State names must be **unique machine-wide** (the resolver looks a name up by
+  spelling); a referenced-but-undeclared name is auto-created as a simple state.
+
+### Paired `.hx` / `.cx`
+
+Following the header/implementation split (§12), the machine can be declared in
+the `.hx` and implemented in the `.cx` without repeating the transition table:
+
+```cxc
+// foo.hx — the declaration
+sm Machine {
+    [*] -> idle : start / log_start
+    idle -> running : go / log_go
+}
+void log_start(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event);
+
+// foo.cx — the implementation
+import "foo.hx";
+sm Machine;                              // emit the bodies here
+void log_start(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event) { … }
+```
+
+The bare `sm Machine;` emits only the generated function bodies (using the
+table from the imported header). If you also want the `c_str` helpers defined in
+the `.cx`, repeat the `#[str] enum Machine::State;` / `Machine::Event;` markers
+there — a header cannot hold definitions.
+
+### Namespaces
+
+A machine declared inside a `namespace` keeps the Cx spelling bare (`Machine`,
+`Machine::State`, `Machine::event::start`) but every generated C name carries
+the namespace prefix: `app__Machine__State`, `app__Machine__init`,
+`app__Machine__event__start`. Two namespaces can therefore each declare a
+machine named `Machine`, and `.`-method calls / `Name::event::…` resolve as
+usual.
+
+### Editor support
+
+Completion after a machine receiver (`m.` / `m->`) offers the API
+(`init`/`reset`/`get_state`/`process_event`) and the fields (`state`, `ctx`,
+`guard_<g>`, `action_<a>`), so the `wire(m)` boilerplate completes.
+
+> Per-state `entry` / `exit` hooks and the planned trait interfaces for
+> transitions are **not** generated yet — see [`roadmap.md`](./roadmap.md).
 
 ## 18. Coroutines — `#[coro]`
 

@@ -2,9 +2,19 @@
 #include "cx/cx.h"
 #include "c_emitter.h"
 #include "../features/cast/cast_feature.h"
+#include "../features/fsm/fsm_feature.h"
 
 #include <stdio.h>
 #include <string.h>
+
+/* Emit a C identifier that may be a machine-derived name (`Machine__State`,
+ * `Machine__event__start`, `Machine__init`, …): qualify the machine prefix to
+ * the machine's namespace, else mangle `name` with `ns`. */
+static void emit_c_name(Emit *e, const char *name, const char *ns) {
+    const char *fs = cx_fsm_cname(e, name);
+    if (fs) cx_buf_puts(e->out, fs);
+    else cx_buf_puts(e->out, cx_mangle(e->arena, ns, name));
+}
 
 void ind(Emit *e) {
     for (int i = 0; i < e->indent; i++) cx_buf_puts(e->out, "    ");
@@ -59,9 +69,11 @@ void emit_type(Emit *e, const char *type) {
     else if (en)
         cx_buf_puts(e->out, cx_mangle(e->arena, en->ns, en->name));
     else if (fs)
-        cx_buf_puts(e->out, fs->name); /* FSM names are emitted bare */
-    else
-        cx_buf_puts(e->out, name);
+        cx_buf_puts(e->out, cx_mangle(e->arena, fs->ns, fs->name));
+    else {
+        const char *fsc = cx_fsm_cname(e, name);
+        cx_buf_puts(e->out, fsc ? fsc : name);
+    }
 
     cx_buf_puts(e->out, type + base); /* re-attach " *" etc. */
 }
@@ -178,10 +190,8 @@ void emit_expr(Emit *e, CxNode *n) {
             /* A bare identifier that names a function is a function pointer
              * (e.g. passing a callback); emit its mangled/exported name. */
             CxSymbol *fn = cx_sema_find_function(e->sema, n->name);
-            if (fn) cx_buf_puts(e->out, fn->export_name
-                                            ? fn->export_name
-                                            : cx_mangle(e->arena, fn->ns, fn->name));
-            else cx_buf_puts(e->out, n->name);
+            if (fn && fn->export_name) cx_buf_puts(e->out, fn->export_name);
+            else emit_c_name(e, n->name, fn ? fn->ns : NULL);
         }
         break;
     case CX_NODE_EXPR_INT:
@@ -263,12 +273,8 @@ void emit_expr(Emit *e, CxNode *n) {
             break;
         }
         CxSymbol *fn = cx_sema_find_function(e->sema, n->name);
-        if (fn)
-            cx_buf_puts(e->out, fn->export_name
-                                    ? fn->export_name
-                                    : cx_mangle(e->arena, fn->ns, fn->name));
-        else
-            cx_buf_puts(e->out, n->name);
+        if (fn && fn->export_name) cx_buf_puts(e->out, fn->export_name);
+        else emit_c_name(e, n->name, fn ? fn->ns : NULL);
         cx_buf_putc(e->out, '(');
         for (int i = 0; i < n->children.len; i++) {
             if (i) cx_buf_puts(e->out, ", ");

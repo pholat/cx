@@ -1,0 +1,36 @@
+// A state machine declared inside a `namespace`. Every generated C name carries
+// the namespace prefix (`app__Machine__State`, `app__Machine__init`, …), so two
+// namespaces can each declare a machine named `Machine`. The Cx spelling stays
+// bare inside the namespace (`Machine`, `Machine::State`,
+// `Machine::event::start`); the prefix is applied by the transpiler.
+namespace app {
+
+sm Machine {
+    [*] -> idle : start / log_start
+    idle -> running : go / log_go
+    running -> done : finish / log_go
+}
+
+#[str] enum Machine::State;
+#[str] enum Machine::Event;
+
+void log_start(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_go(Machine *m, Machine::State from, Machine::State to,
+            Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+
+int run() {
+    Machine m;
+    m.init(0);
+    m.action_log_start = log_start;
+    m.action_log_go = log_go;
+    m.process_event(Machine::event::start);
+    m.process_event(Machine::event::go);
+    return m.get_state();
+}
+
+}

@@ -3,6 +3,7 @@
 #include "../json.h"
 #include "../lsp_internal.h"
 #include "nav.h"
+#include "../../features/fsm/fsm_feature.h"
 
 #include <string.h>
 
@@ -93,6 +94,12 @@ int cx_lsp_completion(CxBuf *out, const char *uri, const char *text, size_t len,
     CxSymbol *recv_struct = (recv_type && sema)
                                 ? cx_sema_find_struct(sema, recv_type)
                                 : NULL;
+    /* A state machine receiver: the machine is not a struct symbol, but it has
+     * the `init`/`reset`/`get_state`/`process_event` API and the `guard_*` /
+     * `action_*` callback fields. */
+    CxSymbol *recv_fsm = (recv_type && sema)
+                             ? cx_sema_find_fsm(sema, recv_type)
+                             : NULL;
     const char *last = dotted ? strrchr(recv, '.') : NULL;
     CxSymbol *recv_trait = (!recv_type && dotted && sema)
                                ? cx_sema_find_trait(sema, last ? last + 1 : recv)
@@ -143,6 +150,37 @@ int cx_lsp_completion(CxBuf *out, const char *uri, const char *text, size_t len,
                 if (strcmp(pb, recv_type) != 0) continue;
                 if (mlen && strncmp(m, mfilter, mlen) != 0) continue;
                 add_item2(out, &count, m, 2 /* Method */, s->type, m);
+            }
+        }
+
+        if (recv_fsm) {
+            /* The machine's API (`.m.init(…)`) and its callback fields. */
+            static const char *api[] = {"init", "reset", "get_state",
+                                        "process_event", NULL};
+            for (int i = 0; api[i]; i++) {
+                if (mlen && strncmp(api[i], mfilter, mlen) != 0) continue;
+                add_item2(out, &count, api[i], 2 /* Method */, NULL, api[i]);
+            }
+            static const char *fixed[] = {"state", "ctx", NULL};
+            for (int i = 0; fixed[i]; i++) {
+                if (mlen && strncmp(fixed[i], mfilter, mlen) != 0) continue;
+                add_item2(out, &count, fixed[i], 5 /* Field */, NULL, fixed[i]);
+            }
+            const char *body = cx_fsm_body(sema, recv_type);
+            if (body) {
+                FsmNames g, a;
+                fsm_member_names(arena, body, &g, &a);
+                char nm[192];
+                for (int i = 0; i < g.len; i++) {
+                    snprintf(nm, sizeof nm, "guard_%s", g.names[i]);
+                    if (mlen && strncmp(nm, mfilter, mlen) != 0) continue;
+                    add_item2(out, &count, nm, 5 /* Field */, "guard", nm);
+                }
+                for (int i = 0; i < a.len; i++) {
+                    snprintf(nm, sizeof nm, "action_%s", a.names[i]);
+                    if (mlen && strncmp(nm, mfilter, mlen) != 0) continue;
+                    add_item2(out, &count, nm, 5 /* Field */, "action", nm);
+                }
             }
         }
 

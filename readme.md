@@ -14,6 +14,8 @@ It adds syntax sugar over plain c which it compiles to. Any feature, if not ment
 - `auto` type
 - stackless coroutines (`#[coro]` with `yield` / `await` / `terminate`) See: [coro](./tests/example_coro/README.md)
 - State machine as first class language citizen. See [sm](./tests/example_sm/README.md) .
+    - nested (`state …:`) and parallel (`| { … }`) states, namespaces, and a
+      header-only declaration form (`sm Machine;` in the `.cx`).
     - after creating/changing the SM the only thing to do is to fill in the guards and actions.
     - The sm includes simple graphical editor with import & export: [fsm_play](https://github.com/pholat/fsm_play)
 - LSP that shares the exact parser + symbol table the transpiler uses.

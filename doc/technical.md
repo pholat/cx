@@ -48,7 +48,8 @@ method calls** (receiver-type tracking, **chained and computed receivers**), the
 **`do…while`** and the **conditional `?:`**, the **LSP**
 navigation/hover/completion/signature/occurrence features (read/write highlight
 kinds, doc comments on hover, cross-open-document references/rename), plus
-**enums** with **`#[str]`**, **`cast[T](expr)`**, **`sm` state machines**, a
+**enums** with **`#[str]`**, **`cast[T](expr)`**, **`sm` state machines** (flat,
+nested and parallel states, with `.`/`->` receiver completion), a
 **`macro_rules!`-generated static map** (`std/static_map.hx`), and
 **coroutines** (`#[coro]` promises with `yield` / `await` / `terminate`).
 
@@ -272,26 +273,41 @@ Details:
   (`src/features/str/`) adds `E__c_str(E)` (prototype in phase 2, body in
   phase 4).
 - **State machines** (`src/features/fsm/`, `emit_fsm_def`/`emit_fsm_protos`/
-  `emit_fsm_funcs`) parse the verbatim `sm` body (`fsm_parse`; line/block
-  comments are stripped) and
-  emit `<M>__State`/`<M>__Event` enums (values `<M>__state__<s>` /
+  `emit_fsm_funcs`) parse the verbatim `sm` body (`fsm_parse` / `fsm_parse_h`;
+  line/block comments are stripped). A **flat** body (`Src -> Dst` rows only)
+  emits `<M>__State`/`<M>__Event` enums (values `<M>__state__<s>` /
   `<M>__event__<e>`), the guard/action callback typedefs (`<M>__Guard` =
   `int (*)(<M>*, <M>__State from, <M>__State to, <M>__Event event)`,
   `<M>__Action` = `void (*)(…)`), the machine struct (`state`, `void *ctx`, one
   `guard_<g>` / `action_<a>` field), the `<M>__init` / `__reset` /
   `__get_state` (returns `<M>__State`) / `__process_event` (takes `<M>__Event`)
-  functions. An explicit `#[str] enum <M>::State;` / `#[str] enum <M>::Event;`
-  marker (`CX_NODE_ENUM_STR`, `emit_fsm_cstr_proto`/`emit_fsm_cstr_def`) is
-  required to get the `c_str` name helpers, so they are opt-in and emitted where
-  the user asked (after the machine declaration, before the functions). The
-  `.cx` file names the enums in Cx syntax (`<M>::State`, `<M>::Event`) via the
-  `type: TYPE_NAME SCOPE IDENT` rule; the parser's `sm_block` hook
-  (`cx_fsm_decl`) registers only `<M>` in the lexer type set. The feature's
-  `collect` hook registers the four API functions as **synthetic function
-  symbols** (kind `CX_NODE_FUNCTION`, bare C names), so
-  `m.process_event(ev)` lowers to `Machine__process_event(&m, ev)`. All FSM C
-  names are bare (not namespace-mangled); `emit_type` emits the machine name
-  as-is.
+  functions — byte-for-byte the pre-hierarchy output (guarded by
+  `run.sh compare`). A body that uses `state Name:` sections and/or `| { … }`
+  parallel regions is **hierarchical** (`fsm_is_hierarchical`, which skips
+  comments): `fsm_parse_h` builds a node tree (root index 0 + named states +
+  anonymous region nodes), the struct gains `unsigned long long active` (a
+  per-state bitset), and `process_event` walks active leaves deepest-first and
+  bubbles up the parent chain; a parallel node's regions are all active, each
+  receiving the event. `emit_fsm_funcs_h` emits the node tables
+  (`<M>__parent`/`__first`/`__next`/`__kind`/`__pub`) and the
+  `__enter`/`__clear`/`__to_entry`/`__is_leaf` helpers — only those the machine
+  uses, so no `-Wunused-function` fires. An explicit `#[str] enum <M>::State;` /
+  `#[str] enum <M>::Event;` marker (`CX_NODE_ENUM_STR`,
+  `emit_fsm_cstr_proto`/`emit_fsm_cstr_def`) opts in to the `c_str` name
+  helpers, emitted where the user asked (after the machine declaration, before
+  the functions). The `.cx` names the enums in Cx syntax (`<M>::State`,
+  `<M>::Event`) via the `type: TYPE_NAME SCOPE IDENT` rule; the `sm_block` hook
+  (`cx_fsm_decl`) registers only `<M>` in the lexer type set. A **body-less**
+  `sm <M>;` (a lexer rule parallel to the `{ … }` one) is a reference:
+  `emit_fsm_*` resolve the body through `cx_fsm_body` from an imported `.hx` and
+  emit only the function bodies. The `collect` hook registers the four API
+  functions as **synthetic function symbols** (kind `CX_NODE_FUNCTION`, bare C
+  names), so `m.process_event(ev)` lowers to `Machine__process_event(&m, ev)`.
+  Generated C names are the machine name mangled to its namespace
+  (`ns__M__State`, `ns__M__init`, …); `cx_fsm_cname` rewrites a machine-derived
+  spelling (`M__State`, `M__event__<e>`, `M__init`, …) at emit time and
+  `emit_type` mangles the machine type, so the Cx spelling stays bare inside the
+  namespace.
 - **Coroutines** (`src/features/coro/`, `coro_collect` + `coro_emit`). A
   `#[coro]` function emits a **synthetic promise struct** (`struct Cxo_<mangled
   fn>`: `resume` / `cancel` / `status` / `result` when non-`void` / parameters /
@@ -516,8 +532,13 @@ Read this before changing the grammar/lexer.
   enum name so the `E::A` → `E__A` spelling resolves in any namespace.
   **`sm`** blocks are captured verbatim by an `SMCAP` Flex start condition
   (mirroring `raw`) and parsed by codegen; the machine name is registered as a
-  type. **`cast[T](expr)`** is a parser-only sugar that builds the existing
-  `CX_NODE_EXPR_CAST`. `cast`, `enum` and `sm` are reserved keywords.
+  type. A body-less `sm Name;` (its own lexer rule, returning `SM` with an empty
+  body) is a reference to a machine declared in an imported `.hx`, emitted as
+  function bodies only. A body using `state Name:` sections or `| { … }`
+  parallel regions is parsed into a node tree by `fsm_parse_h` (hierarchical
+  semantics, an `active` bitset); a flat body keeps the legacy flattened emit,
+  byte-identical. **`cast[T](expr)`** is a parser-only sugar that builds the
+  existing `CX_NODE_EXPR_CAST`. `cast`, `enum` and `sm` are reserved keywords.
 - `Type::member` and `Type::sub::member` in expression position lower to the
   identifiers `Type__member` / `Type__sub__member`; there is no shift/reduce
   conflict because `(`/`::` never follow an `expr`. They resolve to enum

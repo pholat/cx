@@ -28,7 +28,6 @@ is in **Refinement** below.
 | 6 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
 | 7 | **Struct-keyed maps** (user-supplied hash/equal pair) and a real **capacity/growth policy** for the container layer; then a `std` overview. | Containers / stdlib |
 | 8 | Managed memory pools - Adam Dunkels mmem style | Containers / stdlib |
-| 9 | For sm create h and c automatically from just hx file - no cx required, or add sm declaration | Language surface |
 
 ## Refinement
 
@@ -112,9 +111,11 @@ is in **Refinement** below.
   need the user-supplied hash/equal pair from ordered item 7.)
 - **`cast[T](expr)`** — an optional second parameter carrying a compile-time
   check (e.g. a `sizeof` assertion).
-- **`sm` state machines** — real hierarchical/parallel semantics (currently
-  flattened), per-state entry/exit hooks, and the planned trait interfaces for
-  transitions.
+- **`sm` state machines** — per-state entry/exit hooks and the planned trait
+  interfaces for transitions. (**Landed:** nested (`state …:`) and parallel
+  (`| { … }`) semantics, namespace-mangled names, the body-less `sm Name;`
+  reference (so a paired `.cx` need not repeat the table), and machine-receiver
+  completion — see `language.md` §17.)
 - **Coroutines** — see the section below.
 
 ### Coroutines — remaining follow-ups

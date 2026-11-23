@@ -1,15 +1,11 @@
 // Machine implementation for the runnable state-machine example.
 //
-// The matching declarations live in `sm.hx`.
+// The declarations (enums, struct, prototypes) live in `sm.hx`; this file asks
+// for the generated function bodies with the body-less `sm Machine;` reference,
+// so the transition table is written once, in the header.
+import "sm.hx";
 
-sm Machine {
-    [*] -> playing : start / log_play
-    playing -> done : finish [can_stop] / log_stopped
-    // Runs when the guarded transition above does not.
-    playing -> done : finish / log_wont_stop
-    done -> [*] / log_done
-    [any] -> [current] / log_unexpected
-}
+sm Machine;
 
 #[str] enum Machine::State;
 #[str] enum Machine::Event;

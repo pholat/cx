@@ -1,0 +1,25 @@
+// The machine *implementation* (the paired `.cx`). `import` pulls in the
+// declaration, and the body-less `sm Machine;` asks the transpiler to emit the
+// generated function bodies here — the transition table is not repeated.
+import "fsm_paired.hx";
+
+sm Machine;
+
+void log_start(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_go(Machine *m, Machine::State from, Machine::State to,
+            Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+
+int run() {
+    Machine m;
+    m.init(0);
+    m.action_log_start = log_start;
+    m.action_log_go = log_go;
+    m.process_event(Machine::event::start);
+    m.process_event(Machine::event::go);
+    return m.get_state();
+}

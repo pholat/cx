@@ -56,18 +56,19 @@ void emit_enum_str_def(Emit *e, CxNode *n, const char *ns) {
 /* `<M>__State__c_str` / `<M>__Event__c_str` — generated on demand by an
  * explicit `#[str] enum Machine::State;` marker, so the enum-name helpers are
  * opt-in and emitted where the user asked (after the machine declaration). */
-void emit_fsm_cstr_proto(Emit *e, CxNode *n) {
+void emit_fsm_cstr_proto(Emit *e, CxNode *n, const char *ns) {
+    const char *m = cx_mangle(e->arena, ns, n->name);
     ind(e);
-    cx_buf_printf(e->out, "const char *%s__%s__c_str(%s__%s v);\n", n->name,
-                  n->type, n->name, n->type);
+    cx_buf_printf(e->out, "const char *%s__%s__c_str(%s__%s v);\n", m, n->type,
+                  m, n->type);
 }
 
-void emit_fsm_cstr_def(Emit *e, CxNode *n) {
-    CxSymbol *fs = cx_sema_find_fsm(e->sema, n->name);
-    if (!fs || !fs->decl) return;
-    Fsm f;
-    fsm_parse(e->arena, fs->decl->type, &f);
-    const char *m = n->name;
+void emit_fsm_cstr_def(Emit *e, CxNode *n, const char *ns) {
+    const char *body = cx_fsm_body(e->sema, n->name);
+    if (!body || !body[0]) return;
+    FsmNames states, events;
+    fsm_public_names(e->arena, body, &states, &events);
+    const char *m = cx_mangle(e->arena, ns, n->name);
     int is_state = n->type && strcmp(n->type, "State") == 0;
 
     ind(e);
@@ -80,16 +81,16 @@ void emit_fsm_cstr_def(Emit *e, CxNode *n) {
     if (is_state) {
         ind(e);
         cx_buf_printf(e->out, "case %s__state__entry: return \"entry\";\n", m);
-        for (int i = 0; i < f.states.len; i++) {
+        for (int i = 0; i < states.len; i++) {
             ind(e);
             cx_buf_printf(e->out, "case %s__state__%s: return \"%s\";\n", m,
-                          f.states.names[i], f.states.names[i]);
+                          states.names[i], states.names[i]);
         }
     } else {
-        for (int i = 0; i < f.events.len; i++) {
+        for (int i = 0; i < events.len; i++) {
             ind(e);
             cx_buf_printf(e->out, "case %s__event__%s: return \"%s\";\n", m,
-                          f.events.names[i], f.events.names[i]);
+                          events.names[i], events.names[i]);
         }
     }
     ind(e);
@@ -109,8 +110,8 @@ static int str_emit(Emit *e, CxNode *n, const char *ns, int phase) {
         if (phase == 2) { emit_enum_str_proto(e, n, ns); return 1; }
         if (phase == 4) { emit_enum_str_def(e, n, ns); return 1; }
     } else if (n->kind == CX_NODE_ENUM_STR) {
-        if (phase == 2) { emit_fsm_cstr_proto(e, n); return 1; }
-        if (phase == 4) { emit_fsm_cstr_def(e, n); return 1; }
+        if (phase == 2) { emit_fsm_cstr_proto(e, n, ns); return 1; }
+        if (phase == 4) { emit_fsm_cstr_def(e, n, ns); return 1; }
     }
     return 0;
 }

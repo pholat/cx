@@ -1,6 +1,6 @@
 # Runnable state-machine example
 
-A split, runnable example of the Cx **`sm`** (state machine) syntax: `example_sm.cx` wires the app, `calls.cx` holds the callbacks, `sm.cx` holds the machine, and the matching `*.hx` files expose the shared declarations. The build writes all generated files into `build/`.
+A split, runnable example of the Cx **`sm`** (state machine) syntax: `sm.hx` declares the machine, `sm.cx` supplies its implementation (a body-less `sm Machine;` reference — the transition table is written once, in the header), `calls.cx` holds the callbacks, and `example_sm.cx` wires the app. The build writes all generated files into `build/`.
 
 ```text
 example_sm.cx + calls.cx + sm.cx + calls.hx + sm.hx  --cx build-->  build/example_sm.c + build/calls.c + build/sm.c  --cc-->  build/example_sm.out
@@ -59,9 +59,15 @@ machine with can_stop() = 0 (fallback action runs):
 
 ## Notes
 
-* `sm.cx` contains the machine implementation. `sm.hx` exposes the matching
-  declarations, and `calls.cx` contains the callbacks. `make` writes the
-  generated headers, C files and executable into `build/`.
+* `sm.hx` declares the machine (enums, struct, prototypes) and `sm.cx`
+  implements it: it `import`s the header and repeats only the `sm Machine;`
+  reference, so the transition table lives in one place. `calls.cx` contains the
+  callbacks. `make` writes the generated headers, C files and executable into
+  `build/`.
+* The `#[str] enum Machine::State;` / `Machine::Event;` markers appear in both
+  `sm.hx` (they make the header declare the `c_str` prototypes) and `sm.cx` (they
+  emit the definitions), since a header can't hold a definition.
+  `Machine::State::c_str(m.get_state())` then prints a state name.
 * The `c_str` helpers are opt-in: the `#[str] enum Machine::State;` /
   `#[str] enum Machine::Event;` lines right after the `sm` block request them,
   and codegen emits them there (after the machine, before the functions).
