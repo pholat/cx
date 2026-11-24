@@ -288,7 +288,12 @@ Details:
   anonymous region nodes), the struct gains `unsigned long long active` (a
   per-state bitset), and `process_event` walks active leaves deepest-first and
   bubbles up the parent chain; a parallel node's regions are all active, each
-  receiving the event. `emit_fsm_funcs_h` emits the node tables
+  receiving the event. Transitions on one source are **alternatives in definition
+  order**, exactly as in a flat machine (`language.md` §17): a fired transition
+  ends its `case` (`if (done) break;`, emitted only when a source has more than
+  one candidate), so a guarded transition's same-event fallback is reached only
+  when the guard chain failed. The `[any]` row list is guarded the same way from
+  the second row on (a fired row sets `fired`). `emit_fsm_funcs_h` emits the node tables
   (`<M>__parent`/`__first`/`__next`/`__kind`/`__pub`) and the
   `__enter`/`__clear`/`__to_entry`/`__is_leaf` helpers — only those the machine
   uses, so no `-Wunused-function` fires. An explicit `#[str] enum <M>::State;` /

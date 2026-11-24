@@ -1,0 +1,61 @@
+// A runnable nested, parallel `sm` example split across small files.
+//
+//   example_sm_parallel.cx  --cx build-->  example_sm_parallel.c
+//   calls.cx + sm.cx  --cx build-->  calls.c + sm.c
+//   example_sm_parallel.c + calls.c + sm.c  --cc-->  example_sm_parallel.out
+//
+// This file wires the machine and holds `main`. The machine lives in `sm.cx`.
+// The callbacks live in `calls.cx`.
+
+#include <stdio.h>
+import "sm.hx";
+import "calls.hx";
+
+void wire(Machine *m) {
+    m->guard_can_stop = can_stop;
+    m->action_log_start = log_start;
+    m->action_log_play = log_play;
+    m->action_log_stopped = log_stopped;
+    m->action_log_wont_stop = log_wont_stop;
+    m->action_log_capture = log_capture;
+    m->action_log_done = log_done;
+    m->action_log_finish = log_finish;
+    m->action_log_unexpected = log_unexpected;
+}
+
+void run_machine(int allowed) {
+    Machine m;
+    m.init(&allowed);
+    wire(&m);
+
+    printf("  send start (enter composite run, both regions active):\n");
+    m.process_event(Machine::event::start);
+
+    printf("  send play (region 1 -> playing):\n");
+    m.process_event(Machine::event::play);
+
+    printf("  send capture (region 2 -> listening):\n");
+    m.process_event(Machine::event::capture);
+
+    printf("  send stop (guard = %d):\n", allowed);
+    m.process_event(Machine::event::stop);
+
+    printf("  send finish (leave composite run):\n");
+    m.process_event(Machine::event::finish);
+
+    printf("  send stop in entry (unmatched -> [any]):\n");
+    m.process_event(Machine::event::stop);
+
+    printf("  final state = %s\n", Machine::State::c_str(m.get_state()));
+}
+
+#[export("main")]
+int main_run() {
+    printf("machine with can_stop() = 1:\n");
+    run_machine(1);
+
+    printf("\nmachine with can_stop() = 0 (guard fails, so the fallback runs):\n");
+    run_machine(0);
+
+    return 0;
+}

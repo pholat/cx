@@ -1151,13 +1151,27 @@ static void emit_fsm_funcs_h(Emit *e, FsmH *f, const char *m, CxNode *n) {
         ind(e);
         cx_buf_printf(e->out, "case %d: {\n", k);
         e->indent++;
+        /* The transitions declared on one source are alternatives, not parallel
+         * branches: a fired one ends the `case`, so a later candidate is only
+         * tried when the guard chain of the earlier one failed — the same
+         * first-matching-transition rule a flat machine gets from its `return`.
+         * `done` also stops the parent bubbling (see the `for (src = …)` loop),
+         * so it must be checked *inside* the case, before the bookkeeping. */
+        int idx[FSM_MAX_TRANS];
+        int nidx = 0;
         for (int i = 0; i < f->ntrans; i++) {
             const FsmTransH *t = &f->trans[i];
-            int entry_src = (t->src == -1 && t->scope == k);
-            if (t->src == k && t->src >= 0)
-                emit_fsm_h_transition(e, f, m, t, 0);
-            else if (entry_src)
-                emit_fsm_h_transition(e, f, m, t, 1);
+            if ((t->src == k && t->src >= 0) || (t->src == -1 && t->scope == k))
+                idx[nidx++] = i;
+        }
+        for (int j = 0; j < nidx; j++) {
+            const FsmTransH *t = &f->trans[idx[j]];
+            emit_fsm_h_transition(e, f, m, t, t->src == -1);
+            if (j + 1 < nidx) {
+                ind(e);
+                cx_buf_puts(e->out, "if (done) break; /* a fired transition ends "
+                                    "the case */\n");
+            }
         }
         ind(e);
         cx_buf_puts(e->out, "break;\n");
@@ -1181,16 +1195,27 @@ static void emit_fsm_funcs_h(Emit *e, FsmH *f, const char *m, CxNode *n) {
 
     /* `[any]` fallback: runs only when nothing else matched. Emitted only when
      * the machine actually declares one. */
-    int has_any = 0;
+    int any_idx[FSM_MAX_TRANS];
+    int nany = 0;
     for (int i = 0; i < f->ntrans; i++)
-        if (f->trans[i].src == -2) has_any = 1;
-    if (has_any) {
+        if (f->trans[i].src == -2) any_idx[nany++] = i;
+    if (nany) {
+    /* Sibling `[any]` rows are alternatives too, but there is no `case` to end:
+     * from the second row on each is wrapped in `if (!fired)` and a matching row
+     * sets `fired`, so at most one of them runs. A single row keeps the legacy
+     * shape (nothing can follow it). */
+    int multi = (nany > 1);
     ind(e);
     cx_buf_puts(e->out, "if (!fired) {\n");
     e->indent++;
-    for (int i = 0; i < f->ntrans; i++) {
-        const FsmTransH *t = &f->trans[i];
-        if (t->src != -2) continue;
+    for (int j = 0; j < nany; j++) {
+        const FsmTransH *t = &f->trans[any_idx[j]];
+        int alt = multi && j > 0;
+        if (alt) {
+            ind(e);
+            cx_buf_puts(e->out, "if (!fired) {\n");
+            e->indent++;
+        }
         ind(e);
         if (t->event)
             cx_buf_printf(e->out, "if (event == %s__event__%s) {\n", m, t->event);
@@ -1228,6 +1253,11 @@ static void emit_fsm_funcs_h(Emit *e, FsmH *f, const char *m, CxNode *n) {
             ind(e);
             cx_buf_printf(e->out, "%s__enter(m, %d);\n", m, t->dst);
         }
+        if (multi) {
+            ind(e);
+            cx_buf_puts(e->out, "fired = 1; /* a fired `[any]` row ends the "
+                                "fallback list */\n");
+        }
         if (close) {
             e->indent--;
             ind(e);
@@ -1236,6 +1266,11 @@ static void emit_fsm_funcs_h(Emit *e, FsmH *f, const char *m, CxNode *n) {
         e->indent--;
         ind(e);
         cx_buf_puts(e->out, "}\n");
+        if (alt) {
+            e->indent--;
+            ind(e);
+            cx_buf_puts(e->out, "}\n");
+        }
     }
     e->indent--;
     ind(e);

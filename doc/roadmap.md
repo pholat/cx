@@ -73,6 +73,13 @@ is in **Refinement** below.
 
 ### Tooling / infrastructure
 
+- **File-scope variable declarations crash `cx build`** (`int x = 1;`,
+  `int *p;` → SIGSEGV): `collect.c`'s `CX_NODE_VAR_DECL` case passes `n->name`
+  to `symbol_new`, but the name of a declaration lives on its declarator child,
+  so `n->name` is NULL and `cx_arena_strdup(NULL)` dereferences it. An
+  `int x, y;` row has one child per declarator, so the fix is one symbol per
+  child. No golden declares a file-scope variable, so the path was never
+  exercised.
 - `#line` for declarations that came from an *import* (they map to the importing
   file today), and a body-less *constructor* declaration (`Counter(int);` — the
   `(` collides with a function-pointer member; see `technical.md` §7).

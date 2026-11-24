@@ -1,0 +1,75 @@
+// Regression: the **first matching transition** rule inside a hierarchical
+// (`state run:`) machine. Two transitions on the same source and event are
+// alternatives in definition order: when `can_stop` passes only `log_stopped`
+// runs, and when it fails control falls through to `log_wont_stop` — the same
+// short-circuit a flat machine gets from its `return`. Sibling `[any]` rows are
+// alternatives too (only the first one whose guard passes fires).
+//
+// The composite here is *not* parallel (no `| { … }` regions), so the machine
+// is hierarchical only because of `state run:`.
+
+sm Machine {
+    [*] -> run : start / log_start
+    state run: {
+        [*] -> s1 : enter / log_enter
+        s1 -> [*] : stop [can_stop] / log_stopped
+        s1 -> [*] : stop / log_wont_stop
+    }
+    [any] -> [current] : miss [can_stop] / log_seen
+    [any] -> [current] : miss / log_unexpected
+}
+
+#[str] enum Machine::State;
+#[str] enum Machine::Event;
+
+int can_stop(Machine *m, Machine::State from, Machine::State to,
+             Machine::Event event) {
+    (void)from;
+    (void)to;
+    (void)event;
+    return *(int *)m->ctx;
+}
+
+void log_start(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_enter(Machine *m, Machine::State from, Machine::State to,
+               Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_stopped(Machine *m, Machine::State from, Machine::State to,
+                 Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_wont_stop(Machine *m, Machine::State from, Machine::State to,
+                   Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_seen(Machine *m, Machine::State from, Machine::State to,
+              Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+void log_unexpected(Machine *m, Machine::State from, Machine::State to,
+                    Machine::Event event) {
+    (void)m; (void)from; (void)to; (void)event;
+}
+
+int run() {
+    int can_stop_now = 1;
+    Machine m;
+    m.init(&can_stop_now);
+    m.guard_can_stop = can_stop;
+    m.action_log_start = log_start;
+    m.action_log_enter = log_enter;
+    m.action_log_stopped = log_stopped;
+    m.action_log_wont_stop = log_wont_stop;
+    m.action_log_seen = log_seen;
+    m.action_log_unexpected = log_unexpected;
+
+    m.process_event(Machine::event::start);
+    m.process_event(Machine::event::enter);
+    m.process_event(Machine::event::stop);   /* guard passes: log_stopped only */
+    m.process_event(Machine::event::miss);   /* guard passes: log_seen only */
+    return m.get_state();
+}

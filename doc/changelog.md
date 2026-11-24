@@ -1030,3 +1030,37 @@ preserved byte-for-byte; `run.sh compare` is green).
   reference, namespaces, editor support) and §15; `technical.md` §1, §5 and §7;
   `roadmap.md` (ordered item 9 removed, the `sm` follow-up rewritten to the
   remaining entry/exit hooks + trait interfaces); `tests/example_sm/README.md`.
+
+
+### Session 2026-11-24 (hierarchical `sm`: sibling transitions are alternatives)
+
+A hierarchical machine ran a guarded transition **and** its same-event fallback;
+`doc/sm_hsm_sequence_bug.md` is the analysis, kept as the record.
+
+* **Fix.** `emit_fsm_funcs_h` emitted every candidate of one `switch (src)` case
+  as an independent `if`, so `done = 1` stopped the parent bubbling but not the
+  next block. A fired transition now ends the case (`if (done) break;`, emitted
+  only when a source has more than one candidate) — the flat machine's `return`,
+  so the same first-matching-transition rule holds in both models. The `[any]`
+  fallback list had the same defect between sibling rows: a fired row now sets
+  `fired` and each row from the second on is wrapped in `if (!fired)`, so at most
+  one runs. A single-candidate case and a single `[any]` row keep the previous
+  shape, so `tests/reference-output/fsm_hsm.c` is byte-identical and
+  `run.sh compare` stays green (the flat emit is untouched).
+* **Tests.** New golden `tests/golden/fsm_hsm_guard.cx` — a *non-parallel*
+  composite with a guarded `stop` plus a same-event fallback and two `[any]`
+  rows — with its saved reference. `tests/example_sm_parallel` regained region
+  1's fallback (`playing -> [*] : stop / log_wont_stop`), so the runnable example
+  exercises the path again: before the fix `send stop (guard = 1)` printed
+  `log_stopped` *and* `log_wont_stop`; now only `log_stopped` runs, and with the
+  guard failing only `log_wont_stop` (README expected output updated).
+  Verified by building the pre-fix and post-fix binaries against the same
+  example.
+* **Found (not fixed).** A file-scope variable declaration crashes `cx build`
+  (`int x = 1;`, `int *p;` → SIGSEGV in `collect.c`'s `CX_NODE_VAR_DECL` case:
+  the node's `name` is NULL — it lives on the declaration's declarator child — so
+  `symbol_new` reaches `cx_arena_strdup(NULL)`). No golden declares a file-scope
+  variable, so the path was never exercised; logged in `roadmap.md`.
+* **Docs.** `technical.md` §5 (the short-circuit rule + the `[any]` sibling
+  guard); `doc/sm_hsm_sequence_bug.md` marked fixed with the resolution;
+  `roadmap.md` gains the global-declaration crash; `tests/example_sm_parallel/README.md`.

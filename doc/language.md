@@ -550,6 +550,9 @@ Transition syntax:
   current state.
 - A state machine follows the **first matching transition** rule: transitions are
   tried in definition order, and a failed guard chain falls through to the next.
+  This holds in a hierarchical machine too: the transitions declared on one
+  source are alternatives, not parallel branches, so a guarded transition and a
+  later same-event fallback never both fire.
 - A guard chain `g1, g2` requires `g1 && g1(m, event) && g2 && g2(m, event)` —
   an **unregistered** (NULL) guard counts as `false`, so the transition does not
   fire. Actions are called in order; an unregistered action is skipped.
