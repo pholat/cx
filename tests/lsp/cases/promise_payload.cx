@@ -1,0 +1,25 @@
+// Promise payload: `p.result.` types the payload struct, so its fields are
+// offered, and hovering the final hop names the payload's field.
+// Derived from tests/lsp/sources/coro_payload_dot.cx.
+struct work {
+    int a;
+    int b;
+};
+
+#[coro]
+auto make_work()
+{
+    yield;
+    work w;
+    w.a = 1;
+    w.b = 2;
+    return w;
+}
+
+int main()
+{
+    auto a = make_work();
+    await (a);
+    int x = a.result.<<|payload|>>a;
+    return x + a.result.<<|payload_b|>>b;
+}

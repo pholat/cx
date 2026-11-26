@@ -1,0 +1,21 @@
+// Chained struct members: `o.q.` and `o.p->` both type through the field's
+// struct, so the inner struct's fields are offered. The marker sits mid-line so
+// the document still parses (the whole-file parse is what types the receiver).
+// Derived from tests/lsp/sources/nested_struct_access.cx.
+struct inner {
+    int n;
+    int m;
+};
+
+struct outer {
+    inner *p;
+    inner q;
+};
+
+int run()
+{
+    outer o;
+    int x = o.p-><<|arrow|>>n;
+    int y = o.q.<<|chain|>>m;
+    return x + y;
+}

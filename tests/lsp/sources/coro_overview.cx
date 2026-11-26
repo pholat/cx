@@ -1,0 +1,188 @@
+// `#[coro]` coroutines — `yield` / `return` / `terminate`, `await`, and the
+// promise (`{ resume, cancel, status, result, <params>, <hoisted locals> }`).
+//
+// A coroutine returns a promise; `await (p)` drives it to completion and every
+// status but `active` completes the await. `coro` is `volatile` once a coro is
+// cancellable — `terminate p;` sets `p.cancel` from the outside.
+//
+// Locals whose live range spans a suspension are hoisted into the promise, so
+// `i` below survives between resumes; the `for`/`while`/`switch` bodies are plain
+// Cx, because the body is lowered to a resumable function, not to a state
+// machine.
+
+#include <stdio.h>
+
+struct work {
+    int a;
+    int b;
+
+    work(int ra, int rb) {
+        a = ra;
+        b = rb;
+    }
+};
+
+// The roadmap's shape: yield in a loop, then return a struct by value.
+#[coro]
+auto foo()
+{
+    int i = 0;
+    for (i = 0; i < 3; ++i)
+    {
+        printf("attempt %d: not finished yet...\n", i);
+        yield;
+    }
+    work w(1, 2);
+    return w;
+}
+
+// A coroutine awaiting another coroutine (stackable) and reading its result.
+#[coro]
+auto inner()
+{
+    int n = 0;
+    n = n + 1;
+    yield;
+    return n + 41;
+}
+
+#[coro]
+auto outer()
+{
+    auto c = inner();
+    await ( c );
+    return c.result + 1;
+}
+
+// `terminate;` ends the coroutine with status `terminated` (a coroutine with no
+// result is declared `void`; `auto` would have nothing to infer).
+#[coro]
+void finisher()
+{
+    yield;
+    terminate;
+}
+
+// Two coroutines raced and joined by the `||` / `&&` combinators.
+#[coro]
+auto quick()
+{
+    yield;
+    return 7;
+}
+
+#[coro]
+auto slow()
+{
+    yield;
+    yield;
+    return 9;
+}
+
+// A non-terminating coroutine, used for the external cancel.
+#[coro]
+auto spinner()
+{
+    int ticks = 0;
+    while (1)
+    {
+        ticks = ticks + 1;
+        yield;
+    }
+    return ticks;
+}
+
+// RAII across a suspension: a destructible local whose scope spans a `yield` is
+// hoisted into the promise (so it is not destroyed on every resume) and gets one
+// explicit destructor call at the coroutine's exit.
+struct counter {
+    int n;
+
+    counter(int start) {
+        n = start;
+    }
+
+    ~counter() {
+        printf("drop %d\n", n);
+    }
+};
+
+#[coro]
+auto carries(int start)
+{
+    counter c(start);
+    yield;
+    return c.n + 1;
+}
+
+// A destructible local whose scope holds no suspension keeps normal RAII: its
+// destructor runs at the end of its own block, before the yield.
+#[coro]
+auto scoped()
+{
+    {
+        counter t(100);
+    }
+    yield;
+    return 2;
+}
+
+// A local declared *after* the last suspension stays a stack local, but its
+// initializer still reads the hoisted `a`.
+#[coro]
+auto after(int start)
+{
+    int a = start;
+    yield;
+    int b = a + 1;
+    return b;
+}
+
+int main()
+{
+    auto coro = foo();
+    await ( coro );
+    coro.
+    printf("coro result: %d %d\n", coro.result.a, coro.result.b);
+
+    auto o = outer();
+    await ( o );
+    printf("stacked result: %d\n", o.result);
+
+    auto f = finisher();
+    await ( f );
+    printf("terminated status: %d\n", f.status);
+
+    auto a = quick();
+    auto b = slow();
+    await ( a || b );
+    printf("any: %d %d\n", a.status, b.status);
+    // `||` leaves the other side untouched (still `active`), so awaiting it
+    // later resumes it exactly where it stopped.
+    await ( b );
+    printf("any resumed: %d %d (%d)\n", a.status, b.status, b.result);
+
+    auto c = quick();
+    auto d = slow();
+    await ( c && d );
+    printf("all: %d %d (%d %d)\n", c.status, d.status, c.result, d.result);
+
+    auto s = spinner();
+    terminate s; // external cancel: `terminate <promise>;`
+    await ( s );
+    printf("canceled status: %d\n", s.status);
+
+    auto h = carries(41);
+    await ( h );
+    printf("carried: %d\n", h.result);
+
+    auto sc = scoped();
+    await ( sc );
+    printf("scoped: %d\n", sc.result);
+
+    auto af = after(41);
+    await ( af );
+    printf("after: %d\n", af.result);
+
+    return 0;
+}

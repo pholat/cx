@@ -1,0 +1,21 @@
+struct work {
+    int a;
+    int b;
+};
+
+#[coro]
+auto make_work()
+{
+    yield;
+    work w(1, 2);
+    return w;
+}
+
+int main()
+{
+    auto a = make_work();
+    await (a);
+    int x = a.result.a;
+    a.
+    return x;
+}

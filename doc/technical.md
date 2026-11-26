@@ -125,7 +125,8 @@ cx/
 │   ├── example/                # standalone runnable app
 │   ├── example_coro/           # runnable coroutine app (`#[coro]` / `await`)
 │   ├── example_sm/             # runnable `sm` app
-│   └── fuzz/                   # macro + parser fuzzing (`make fuzz`)
+│   ├── fuzz/                   # macro + parser fuzzing (`make fuzz`)
+│   └── lsp/                    # `cx lsp` behaviour tests (pytest)
 └── submodules/klib/            # git submodule (header-only C containers)
 ```
 
@@ -149,6 +150,7 @@ Requires `cc`, `flex`, `bison`.
 | `sh tests/run.sh save` | save every golden output to `tests/reference-output/` |
 | `sh tests/run.sh compare` | diff every golden output against the reference |
 | `make fuzz` | fuzz the macro expander + parser (golden corpus + random inputs) |
+| `make lsp-test` | drive `cx lsp` over stdio (pytest, `tests/lsp`) |
 | `make ci` | build + `make test` + `compare` + `fuzz` (needs the reference) |
 | `make clean` | remove `build/` and `cx` |
 
@@ -189,6 +191,14 @@ one input (generating every golden header first, case directories mirrored into
 the scratch dir, so imports resolve) and compiles it; `--c` / `--dump` /
 `--expand` print the generated C, the AST or the expanded source instead.
 
+`tests/lsp/` holds the **language-server** tests (`make lsp-test`, pytest): they
+spawn `cx lsp`, speak LSP over stdio (`lspclient.py`) and assert on the wire
+result — diagnostics attribution, completion labels, definition/hover ranges,
+rename edits. Case inputs in `tests/lsp/cases/` carry `<<|name|>>` cursor
+markers so a test names a position instead of hard-coding `(line, column)`;
+`tests/lsp/sources/` is the hand-driven corpus, used as a liveness smoke test.
+See [`tests/lsp/README.md`](../tests/lsp/README.md).
+
 ### CLI
 
 | Command | Effect |
@@ -220,7 +230,9 @@ the feature in `src/features/registry.c`.
 ### LSP
 
 Feature documentation lives in [`lsp.md`](./lsp.md); editor setup lives in
-[`integration.md`](./integration.md). Update `lsp.md` after any LSP change. The
+[`integration.md`](./integration.md). Update `lsp.md` after any LSP change, and
+add a `tests/lsp/cases/` input plus a pytest case for new server behaviour
+(`make lsp-test`). The
 shared position index is [`src/lsp/features/nav.c`](../src/lsp/features/nav.c)
 (`cx_lsp_word_at`, `cx_lsp_node_at`, `cx_lsp_scope_at`, `cx_lsp_dot_at`, …);
 the roadmap's old `query.c` was a working name and renaming it is cosmetic.

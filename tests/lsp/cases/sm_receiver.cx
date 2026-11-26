@@ -1,0 +1,15 @@
+// A state-machine receiver lists the generated API and the machine struct's
+// fields (`doc/lsp.md` § Completion).
+sm Pump {
+    [*] -> idle : start / on_start
+    idle -> running : go / on_start
+}
+
+void on_start(Pump *m, Pump::State from, Pump::State to, Pump::Event event);
+
+int run()
+{
+    Pump p;
+    p.<<|api|>>
+    return 0;
+}

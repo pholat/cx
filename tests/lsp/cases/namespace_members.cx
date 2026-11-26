@@ -1,0 +1,26 @@
+// Namespaced types: a receiver inside a `namespace` still types through the
+// field's struct, so `o.q.` offers `Inner__get` as `get`. Derived from
+// tests/lsp/sources/namespace_receiver_methods.cx.
+namespace demo {
+
+    struct Inner {
+        int n;
+        int m;
+    };
+
+    int Inner__get(Inner *p) {
+        return p->n;
+    }
+
+    struct Outer {
+        Inner *p;
+        Inner q;
+    };
+
+    int run() {
+        Outer o;
+        int a = o.q.<<|method|>>get();
+        int b = o.p-><<|arrow_method|>>get();
+        return a + b;
+    }
+}

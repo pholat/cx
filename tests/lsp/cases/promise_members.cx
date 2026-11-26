@@ -1,0 +1,25 @@
+// Promise completion: `p.` on a coroutine's promise lists the contract.
+// Derived from tests/lsp/sources/coro_promise_result.cx (the hand-driven
+// source).
+struct work {
+    int a;
+    int b;
+};
+
+#[coro]
+auto make_work()
+{
+    yield;
+    work w;
+    w.a = 1;
+    w.b = 2;
+    return w;
+}
+
+int main()
+{
+    auto a = make_work();
+    await (a);
+    a.<<|promise|>>
+    return 0;
+}

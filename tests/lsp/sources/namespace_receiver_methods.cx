@@ -1,0 +1,22 @@
+namespace demo {
+
+    struct Inner {
+        int n;
+    };
+
+    int Inner__get(Inner *p) {
+        return p->n;
+    }
+
+    struct Outer {
+        Inner *p;
+        Inner q;
+    };
+
+    int run() {
+        Outer o;
+        int a = o.q.get();
+        int b = o.p->get();
+        return a + b;
+    }
+}

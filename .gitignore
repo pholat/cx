@@ -2,3 +2,5 @@
 /cx
 *.o
 ./tests/reference-output/
+__pycache__/
+.pytest_cache/

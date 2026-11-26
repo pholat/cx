@@ -1,0 +1,30 @@
+// Navigation: `definition` / hover on a call name the callee's declaration,
+// signature help names its parameters, and hovering the final hop of a promise
+// chain names the payload's field.
+struct work {
+    int a;
+    int b;
+};
+
+#[coro]
+auto make_work()
+{
+    yield;
+    work w;
+    w.a = 1;
+    w.b = 2;
+    return w;
+}
+
+int twice(int v) {
+    return v * 2;
+}
+
+int run()
+{
+    auto p = make_work();
+    await (p);
+    <<|general|>>
+    int n = <<|call|>>twice(<<|args|>>3);
+    return n + p.result.<<|field|>>a;
+}

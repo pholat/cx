@@ -1,0 +1,25 @@
+trait Iterable {
+    int len(self);
+    int at(self, int i);
+};
+
+struct Range {
+    int n;
+
+    Range(int v) {
+        n = v;
+    }
+
+    implements Iterable {
+        int len(self) { return n; }
+        int at(self, int i) { return n + i; }
+    }
+};
+
+int run()
+{
+    Range r(3);
+    r.
+    r.Iterable->
+    return 0;
+}

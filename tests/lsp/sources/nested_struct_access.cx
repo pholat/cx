@@ -1,0 +1,17 @@
+struct inner {
+    int n;
+    int m;
+};
+
+struct outer {
+    inner *p;
+    inner q;
+};
+
+int run()
+{
+    outer o;
+    int x = o.p->n;
+    int y = o.q.m;
+    return x + y;
+}

@@ -135,6 +135,16 @@ remaining hops through `cx_sema_find_struct` and each field's declared type, so
 - `semanticTokens`, inlay hints, workspace symbols, call hierarchy and the
   "implement missing trait method" `codeAction` are not implemented.
 
+## Tests
+
+`tests/lsp/` (pytest, `make lsp-test`) drives a real `cx lsp` over stdio and
+asserts on what an editor would receive: `publishDiagnostics` (including a
+diagnostic raised inside an imported `.hx`), completion labels for every
+receiver kind above, definition/hover ranges, signature help, highlights,
+references, rename edits and document symbols. Inputs live in
+`tests/lsp/cases/` with `<<|name|>>` cursor markers; `tests/lsp/sources/` is a
+liveness smoke corpus. Add a case there whenever a feature here changes.
+
 ## Editor setup
 
 Neovim configuration, syntax highlighting and the `cx` command setup live in

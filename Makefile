@@ -20,7 +20,12 @@ GEN_OBJ := $(BUILD)/parser.o $(BUILD)/lexer.o
 # The front end, without the CLI's `main`, for the fuzz driver.
 FUZZ_OBJ := $(filter-out $(BUILD)/cli/main.o,$(OBJ) $(GEN_OBJ))
 
-.PHONY: all clean test fuzz ci
+# `make lsp-test` drives `cx lsp` from tests/lsp (pytest). Prefer the repo's
+# .venv when it has one, so a checkout needs no global pytest install.
+VENV_PYTEST := .venv/bin/python -m pytest
+PYTEST ?= $(if $(wildcard .venv/bin/python),$(VENV_PYTEST),python3 -m pytest)
+
+.PHONY: all clean test fuzz ci lsp-test
 
 all: cx
 
@@ -60,6 +65,10 @@ $(BUILD):
 
 test: cx
 	sh tests/run.sh
+
+# Language-server behaviour: diagnostics, completion, navigation (pytest).
+lsp-test: cx
+	$(PYTEST) -q tests/lsp
 
 # Fuzz driver: the front end linked with its own `main`.
 $(BUILD)/fuzz_driver: tests/fuzz/fuzz_driver.c $(FUZZ_OBJ) | $(BUILD)
