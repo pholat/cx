@@ -1112,3 +1112,62 @@ Their refinement directories are deleted; each bug is now a golden test.
   `integration.md` §4 (unpiped invocation, the summary line);
   `roadmap.md` (four bug items removed, the namespaced-global gap added);
   `doc/refinement/` (four directories deleted, README table updated).
+
+### Session 2026-11-26 (capability document: `cx features --json` + `cx check`)
+
+The refinement item *Tooling — `cx features --json`*: the language surface was
+learned by probe (~60 `cx build` round trips — see
+`doc/refinement/limits-undocumented/`), because `cx --help` lists subcommands and
+says nothing about what parses.
+
+* **`cx features [--json]`** (`include/cx/caps.h`, `src/caps/`) prints the
+  capability document: 31 keys in `lexer` / `expressions` / `statements` /
+  `declarations`, plus `diagnostics` and `known_crashes`, with a `grammar` hash
+  and the cx `version`. The human report and `--json` read the same table.
+* **`cx check <file>`** — parse only, `stdout` empty, diagnostics on `stderr`,
+  the exit status is the answer. `cx --help` added.
+* **Generated from the grammar.** `tools/gen_caps.py` reads
+  `grammar/{lexer.l,parser.y}` and writes `src/caps/caps_gen.h` (checked in):
+  `supported` is "the grammar has the rule", unless the rule is tagged
+  `UNSUPPORTED <feature id>` — the tag that also sits next to the diagnostic
+  hook, so the document and the rejection cannot disagree. The hash makes any
+  unreflected grammar edit visible.
+* **Rejections now name a feature id.** A construct the front end cannot accept
+  is recognised only far enough to reject it (`cx_unsup` in `grammar/lexer.l`
+  reports and hands the text back as a proxy token; `UNSUPASSIGN` carries the
+  operator to the `expr` rule), so the reader gets one diagnostic instead of a
+  cascade: `lexer.hex_literal`, `lexer.int_suffix`, `lexer.char_literal`,
+  `lexer.float_literal`, `expressions.bitwise_compound_assign`
+  (`|= &= ^= <<= >>=`), `declarations.array_type` (`T x[N]`) and
+  `declarations.struct_type_spelling` (`struct T x`).
+* **Two derived facts corrected a claim.** `lexer.octal_literal` is *supported*
+  (`010` is lexed and passed through, so C reads it as octal — the old guess was
+  wrong), and `statements.for_postfix_incr` is *supported*, which resolves the
+  `for (…; i++)` row of `limits-undocumented/coverage.md` that the session
+  never isolated.
+* **Tests.** `tests/caps/check.sh` (step 6 of `tests/run.sh`, `make caps-test`):
+  regenerate-and-diff against `caps_gen.h`; `--json` parses and agrees with the
+  human report; one probe per id the document says is diagnosed, which must fail
+  `cx check` with a message naming that id (a new diagnosed id without a probe
+  fails the test); `cx check` clean on a golden input.
+* **Parser.** 74 → 76 shift/reduce conflicts, reduce/reduce unchanged at 1: the
+  two added are the usual `expr • '['` / `expr • ARROW` postfix class that every
+  binary operator already has. All other tests unchanged and green: golden,
+  `run.sh compare` byte-for-byte, fuzz, 34 LSP tests.
+* **Docs.** `technical.md` §2–§3 (layout, `make caps-test`, the two commands, the
+  generated-table contract), §7 (the "reject by name" convention, the conflict
+  count); `language.md` §4 (the `struct T x` spelling, array declarators,
+  `(void)`, `auto` + an `#include`d callee), §5 (the compound-assignment list is
+  exhaustive; which literals are rejected), §14 (rewritten as the single negative
+  table with a feature id and a workaround per row); `required-features.md` §1
+  (operator set exact, compound-assignment row, pointer to §14 and
+  `cx features --json`); `integration.md` §1/§5; `readme.md`;
+  `roadmap.md` (item resolved, new bullet for the ids still missing;
+  `limits-undocumented/coverage.md` checklist ticked);
+  `doc/refinement/features-introspection/` deleted, README table updated.
+* **Still open.** Six entries `cx features --json` lists as unsupported report a
+  plain syntax error instead of a named id: `declarations.void_param_list`,
+  `anonymous_struct_typedef`, `storage_class`, `expressions.comma`,
+  `statements.declaration_in_for_init` and `c_typedef_from_include` (a type from
+  an `#include`d header — the session's most expensive gap). Logged in
+  `roadmap.md`.

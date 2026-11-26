@@ -94,13 +94,16 @@ cx/
 ├── grammar/
 │   ├── lexer.l                 # Flex scanner (reentrant, bison-bridge/locations)
 │   └── parser.y                # Bison grammar (pure, LAC, AMBIGUITY notes)
+├── tools/gen_caps.py           # generates src/caps/caps_gen.h from the grammar
 ├── include/cx/                 # public headers
 │   ├── span.h   ast.h   buf.h   diag.h
 │   ├── parser.h                # CxParseCtx, CxTypeSet, cx_parse
+│   ├── caps.h                  # the capability document (cx features, cx check)
 │   ├── macro.h                 # macro_rules! expansion (pre-parse pass)
 │   ├── symbols.h codegen.h lsp.h cx.h (umbrella)
 ├── src/
 │   ├── ast.c buf.c diag.c typeset.c
+│   ├── caps/   caps.c caps_gen.h (generated)  # `cx features`, feature ids
 │   ├── sema/   collect.c conform.c receivers.c diagnostics.c
 │   │           scope.c raii.c sema_internal.h
 │   ├── codegen/ mangle.c line_map.c c_emitter.{c,h}
@@ -119,6 +122,7 @@ cx/
 ├── tests/
 │   ├── run.sh                  # transpile + compile (save/compare outputs)
 │   ├── run_one.sh              # single-file inner loop
+│   ├── caps/check.sh           # capability document: generated table + probes
 │   ├── reference-output/       # saved cx outputs for `run.sh compare`
 │   ├── golden/                 # *.cx, *.hx, *.fail.cx, std_*.hx; a
 │   │                           # `<case>/` dir is one multi-file case
@@ -151,6 +155,7 @@ Requires `cc`, `flex`, `bison`.
 | `sh tests/run.sh compare` | diff every golden output against the reference |
 | `make fuzz` | fuzz the macro expander + parser (golden corpus + random inputs) |
 | `make lsp-test` | drive `cx lsp` over stdio (pytest, `tests/lsp`) |
+| `make caps-test` | capability document: generated table vs grammar, probes (sh+python3) |
 | `make ci` | build + `make test` + `compare` + `fuzz` (needs the reference) |
 | `make clean` | remove `build/` and `cx` |
 
@@ -167,7 +172,8 @@ grammar, and uses `-MMD -MP` so editing `include/cx/*.h` triggers rebuilds.
    diagnostic is required;
 4. checks the `cx build` failure contract (a failed build writes no `-o` and
    removes a stale one);
-5. compiles every generated `.c` with `-I submodules/klib`.
+5. compiles every generated `.c` with `-I submodules/klib`;
+6. runs the capability-document tests (`tests/caps/check.sh`).
 
 A **directory** under `tests/golden/` (other than `std/`) is one multi-file
 case: every header in it is built (then syntax-checked with that directory on
@@ -204,12 +210,14 @@ See [`tests/lsp/README.md`](../tests/lsp/README.md).
 | Command | Effect |
 | :-- | :-- |
 | `cx build <file.cx\|file.hx> [-o <out>] [-g]` | transpile to C (stdout without `-o`); `-g` adds a `#line` before every statement. On failure: diagnostics on `stderr`, then `cx: N error(s) — no output written`, and the `-o` file is not written (a stale one is removed) |
+| `cx check <file.cx\|file.hx>` | parse only: `stdout` empty, diagnostics on `stderr`, the exit status is the answer (the probe primitive) |
 | `cx expand <file.cx>` | print the source after `macro_rules!` expansion |
 | `cx dump <file.cx>` | print the AST |
 | `cx compdb <dir\|file.c>... [--include DIR]... [--cc CC] [--std STD]` | write a `compile_commands.json` for the given generated `*.c` files (dirs are scanned) |
+| `cx features [--json]` | print the capability document: which constructs parse, with the feature ids |
 | `cx new-feature <name>` | scaffold `src/features/<name>/` (a feature module) |
 | `cx lsp` | run the language server on stdio |
-| `cx --version` | print version |
+| `cx --help` / `cx --version` | usage / version |
 
 A failed `cx build` is unmistakable in a pipeline: `stdout` stays empty (all
 diagnostics go to `stderr`), the last line is `cx: N error(s) — no output
@@ -226,6 +234,19 @@ with the file's own directory plus every `--include` on the include path; the DB
 lands next to the first path. `cx new-feature` writes
 `<name>_feature.{c,h}` (the `collect`/`emit` hooks) and prints how to register
 the feature in `src/features/registry.c`.
+
+`cx features` answers "will this construct parse?" without a probe loop, and
+`cx check <file>` is the probe itself (parse only, exit status only). The
+capability document is **generated from the grammar** — `tools/gen_caps.py`
+reads `grammar/lexer.l` and `grammar/parser.y` and writes
+`src/caps/caps_gen.h`, which is checked in — so nothing has to be kept in sync by
+hand: a construct the parser recognises only in order to reject it carries an
+`UNSUPPORTED <feature id>` tag next to its rule, and that tag is both what the
+document reports and what the diagnostic names. `tests/caps/check.sh` (the last
+step of `tests/run.sh`, `make caps-test`) re-runs the generator and diffs the
+result, so an unreflected grammar change fails the test rather than drifting.
+See [`language.md`](./language.md) §14 for the human-facing list of what is not
+supported.
 
 ### LSP
 
@@ -454,7 +475,17 @@ Read this before changing the grammar/lexer.
   an argument type must provide, express it as a trait and attach it with a
   `requires $x: Trait` clause (checked after expansion) instead of assuming the
   operation exists.
-
+- **Reject a construct by name, not with a syntax error.** When the front end
+  cannot accept something, recognise it just far enough to reject it — a lexer
+  rule that reports and hands the text back as a proxy token (the `cx_unsup`
+  helper in `grammar/lexer.l`), or a grammar rule whose action reports and keeps
+  the node — so the reader gets one diagnostic naming a feature id instead of a
+  cascade of `unexpected` errors. Tag the rule `UNSUPPORTED <group.key>` and
+  report through `cx_caps_diag`; `tools/gen_caps.py` then puts it in
+  `cx features --json` automatically, and `tests/caps/check.sh` fails unless the
+  tag, the diagnostic and a probe all agree. Each such grammar rule costs the
+  two usual postfix conflicts (`expr • '['`, `expr • ARROW`), like every other
+  binary operator — the current total is 76 shift/reduce, 1 reduce/reduce.
 - **Feature modules** (`src/features/`). A Cx-introduced syntax that spans the
   grammar, sema and codegen lives in one `src/features/<name>/` module behind
   the `collect`/`emit` hooks in `feature.h`. The grammar's feature rules are

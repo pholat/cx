@@ -2,9 +2,11 @@
 
 > **Status.** Most of the original "wrap klib directly" checklist is implemented:
 > `#include` / `#define` passthrough, pointers/`void *`, `typedef`, `const`,
-> function pointers, multiple declarators, `sizeof`, all common operators,
-> control flow (`if`/`else`, loops, `switch`, `goto`), `raw { … }`,
-> `NAME!( … )` C-macro passthrough, static traits, attributes, and
+> function pointers, multiple declarators, `sizeof`, the operators of
+> [`language.md`](./language.md) §5 (arithmetic, comparison, logical, bitwise,
+> shift, `++`/`--`, `=` and `+= -= *= /= %=`), control flow (`if`/`else`, loops,
+> `switch`, `goto`), `raw { … }`, `NAME!( … )` C-macro passthrough, static
+> traits, attributes, and
 > `macro_rules!` (including macro definitions crossing `import`).
 >
 > The klib container layer is built with `macro_rules!` and ships as the
@@ -25,7 +27,15 @@
 | **No array types / array parameters** | `T x[N]`, `T x[]` and array parameters cannot be declared; use pointers in Cx and arrays in `raw` blocks. |
 | **No comma operator** | Some C macro expansions and dense expressions cannot be written directly. |
 | **No declaration-in-`for`-init** | `for (int i = 0; …)` must be rewritten as a declaration before the loop. |
+| **No `\|=` `&=` `^=` `<<=` `>>=`** | The compound-assignment family stops at `+= -= *= /= %=`; C that ORs a register into a flag (`RCC->CR \|= …`) has to be spelled `x = x \| y` or moved into `raw`. |
 | **No Cx stringizing (`#`) in `macro_rules!`** | `##` concatenation exists; `#` stringizing does not. Use a C macro through `NAME!( … )` when needed. |
+
+The construct-level negative list — every C spelling the front end rejects, the
+feature id its diagnostic names, and the workaround — is
+[`language.md`](./language.md) §14. Its machine-readable copy is
+`cx features --json` ([`technical.md`](./technical.md) §3), generated from the
+grammar and checked by `tests/caps/check.sh` (`make caps-test`), so this table
+and the parser cannot drift apart.
 
 ## 2. Design points still worth remembering
 

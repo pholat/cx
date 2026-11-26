@@ -197,4 +197,9 @@ for c in "$tmp"/*.c "$tmp"/*/*.c; do
         -c "$c" -o "${c%.c}.o"
 done
 
+# 7. Capability document: the generated table matches the grammar, `cx features`
+#    and `cx features --json` agree, and every diagnosed feature id is diagnosed.
+echo "== capability document"
+sh tests/caps/check.sh
+
 echo "golden: OK"

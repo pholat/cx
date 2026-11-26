@@ -40,16 +40,18 @@ static int write_all(const char *path, const char *data, size_t len) {
     return wrote == len ? 0 : -1;
 }
 
-static void usage(void) {
-    fprintf(stderr, "Cx %s - C extension transpiler\n\n", CX_VERSION);
-    fprintf(stderr, "usage:\n");
-    fprintf(stderr, "  cx build  <file.cx|file.hx> [-o <out.c>] [-g]\n");
-    fprintf(stderr, "  cx expand <file.cx|file.hx>\n");
-    fprintf(stderr, "  cx dump   <file.cx|file.hx>\n");
-    fprintf(stderr, "  cx compdb <dir|file.c>... [--include DIR]... [--cc CC] [--std STD]\n");
-    fprintf(stderr, "  cx new-feature <name>\n");
-    fprintf(stderr, "  cx lsp\n");
-    fprintf(stderr, "  cx --version\n");
+static void usage(FILE *out) {
+    fprintf(out, "Cx %s - C extension transpiler\n\n", CX_VERSION);
+    fprintf(out, "usage:\n");
+    fprintf(out, "  cx build  <file.cx|file.hx> [-o <out.c>] [-g]\n");
+    fprintf(out, "  cx check  <file.cx|file.hx>\n");
+    fprintf(out, "  cx expand <file.cx|file.hx>\n");
+    fprintf(out, "  cx dump   <file.cx|file.hx>\n");
+    fprintf(out, "  cx compdb <dir|file.c>... [--include DIR]... [--cc CC] [--std STD]\n");
+    fprintf(out, "  cx features [--json]\n");
+    fprintf(out, "  cx new-feature <name>\n");
+    fprintf(out, "  cx lsp\n");
+    fprintf(out, "  cx --version\n");
 }
 
 /* ---------------------------------------------------------------- utilities */
@@ -501,28 +503,83 @@ static int run_transpile(const char *in, const char *out, int dump) {
     return rc;
 }
 
+/* `cx features [--json]` — the capability document: which statement and
+ * operator forms, literals and declaration forms this cx accepts, generated from
+ * the grammar (`include/cx/caps.h`). The human and `--json` forms are the same
+ * table, so what a probe reads and what a script reads cannot disagree. */
+static int run_features(int json) {
+    CxBuf b;
+    cx_buf_init(&b);
+    if (json) cx_caps_json(&b);
+    else cx_caps_text(&b);
+    fwrite(b.data, 1, b.len, stdout);
+    cx_buf_free(&b);
+    return 0;
+}
+
+/* `cx check <file.cx|file.hx>` — parse only, report through the exit status.
+ * That is the primitive a capability/probe loop needs; the nearest thing today
+ * is `cx build -o /dev/null`, which needs a writable `-o`. Diagnostics still go
+ * to `stderr`; `stdout` stays empty. */
+static int run_check(const char *in) {
+    size_t len = 0;
+    char *src = read_all(in, &len);
+    if (!src) {
+        fprintf(stderr, "cx: cannot read '%s'\n", in);
+        return 1;
+    }
+    CxArena *arena = cx_arena_new();
+    CxDiagList diags;
+    cx_diaglist_init(&diags, in);
+    CxNode *tu = cx_parse(arena, src, len, in, &diags);
+    int rc = (!tu || cx_diaglist_has_errors(&diags)) ? 1 : 0;
+    cx_diaglist_print(&diags, stderr);
+    cx_diaglist_free(&diags);
+    cx_arena_free(arena);
+    free(src);
+    return rc;
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) {
-        usage();
+        usage(stderr);
         return 2;
     }
     if (!strcmp(argv[1], "--version") || !strcmp(argv[1], "-v")) {
         printf("cx %s\n", CX_VERSION);
         return 0;
     }
+    if (!strcmp(argv[1], "--help") || !strcmp(argv[1], "-h")) {
+        usage(stdout);
+        return 0;
+    }
+    if (!strcmp(argv[1], "features")) {
+        if (argc > 2 && strcmp(argv[2], "--json") != 0) {
+            usage(stderr);
+            return 2;
+        }
+        return run_features(argc > 2);
+    }
+    if (!strcmp(argv[1], "check")) {
+        if (argc < 3) {
+            usage(stderr);
+            return 2;
+        }
+        return run_check(argv[2]);
+    }
     if (!strcmp(argv[1], "lsp")) {
         return cx_lsp_run();
     }
     if (!strcmp(argv[1], "expand")) {
         if (argc < 3) {
-            usage();
+            usage(stderr);
             return 2;
         }
         return run_expand(argv[2]);
     }
     if (!strcmp(argv[1], "dump")) {
         if (argc < 3) {
-            usage();
+            usage(stderr);
             return 2;
         }
         return run_transpile(argv[2], NULL, 1);
@@ -540,7 +597,7 @@ int main(int argc, char **argv) {
                 in = argv[i];
         }
         if (!in) {
-            usage();
+            usage(stderr);
             return 2;
         }
         cx_codegen_set_line_map(line_map);
@@ -550,12 +607,12 @@ int main(int argc, char **argv) {
         return run_compdb(argc - 2, argv + 2);
     if (!strcmp(argv[1], "new-feature")) {
         if (argc < 3) {
-            usage();
+            usage(stderr);
             return 2;
         }
         return run_new_feature(argv[2]);
     }
 
-    usage();
+    usage(stderr);
     return 2;
 }

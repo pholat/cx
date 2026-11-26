@@ -25,7 +25,7 @@ FUZZ_OBJ := $(filter-out $(BUILD)/cli/main.o,$(OBJ) $(GEN_OBJ))
 VENV_PYTEST := .venv/bin/python -m pytest
 PYTEST ?= $(if $(wildcard .venv/bin/python),$(VENV_PYTEST),python3 -m pytest)
 
-.PHONY: all clean test fuzz ci lsp-test
+.PHONY: all clean test fuzz ci lsp-test caps-test
 
 all: cx
 
@@ -69,6 +69,11 @@ test: cx
 # Language-server behaviour: diagnostics, completion, navigation (pytest).
 lsp-test: cx
 	$(PYTEST) -q tests/lsp
+
+# Capability document: the generated table vs the grammar, `cx features` vs
+# `--json`, and one probe per diagnosed feature id (needs python3).
+caps-test: cx
+	sh tests/caps/check.sh
 
 # Fuzz driver: the front end linked with its own `main`.
 $(BUILD)/fuzz_driver: tests/fuzz/fuzz_driver.c $(FUZZ_OBJ) | $(BUILD)

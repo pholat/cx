@@ -56,15 +56,24 @@ namespaces were rejected.
 
 - [ ] every row above is either documented as a supported form (with its
       lowering) or listed in one negative table with the workaround;
-- [ ] the negative table exists in **one** place. Today it is split between
-      `language.md` §14 (one closing sentence) and `required-features.md` §1 (six
-      rows), with no way to tell whether a construct is absent from both because
-      it is supported or because it was forgotten;
-- [ ] `language.md` §14 no longer claims that plain C declarations are accepted
-      unchanged, while row 5 says otherwise;
-- [ ] `required-features.md` §1 no longer claims "all common operators" while
-      row 9 says otherwise;
-- [ ] the negative table is checked against the parser rather than maintained by
-      hand — `cx features --json` in
-      [`../features-introspection/`](../features-introspection/) — so a grammar
-      change that is not reflected in the docs fails a test.
+- [x] the negative table exists in **one** place — [`../../language.md`](../../language.md)
+      §14 (done 2026-11-26); `required-features.md` §1 keeps only the thematic
+      rows and points at it, so there is no way to tell whether a construct is
+      absent from both because it is supported or because it was forgotten;
+- [x] `language.md` §14 no longer claims that plain C declarations are accepted
+      unchanged (done 2026-11-26 — it is now an explicit "not a superset of C"
+      table), while row 5 says otherwise;
+- [x] `required-features.md` §1 no longer claims "all common operators" while
+      row 9 says otherwise (done 2026-11-26 — it lists the operator set
+      exhaustively and names the compound-assignment gap);
+- [x] the negative table is checked against the parser rather than maintained by
+      hand — `cx features --json` ([`../../technical.md`](../../technical.md) §3,
+      `tests/caps/check.sh`) — so a grammar change that is not reflected in the
+      docs fails a test (done 2026-11-26).
+
+Still open in this directory: row 15 (a prototype inside a `.cx`) has not been
+isolated from row 4, so it is neither documented nor re-verified; row 17 (`sm`
+entry dispatch) is [`../sm-entry-consumes-event/`](../sm-entry-consumes-event/),
+still on the roadmap. Seven of the thirteen rows `cx features --json` lists as
+unsupported name a feature id in their diagnostic; six still report a plain
+syntax error (`roadmap.md` § *Diagnostics, docs and tooling*).

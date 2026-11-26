@@ -6,6 +6,7 @@
 #include "cx/ast.h"
 #include "cx/buf.h"
 #include "cx/diag.h"
+#include "cx/caps.h"
 #include "cx/parser.h"
 #include "cx/macro.h"
 #include "cx/symbols.h"

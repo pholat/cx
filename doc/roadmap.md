@@ -102,10 +102,14 @@ a golden test: the file-scope-declaration crash
 (`tests/golden/global_var.cx`), diamond imports
 (`tests/golden/import_diamond/`), diagnostics naming the wrong file/line/token
 (`tests/golden/import_diagnostic/`, `tests/golden/multiline_expr.cx`) and the
-exit-status contract (the `cli failure contract` step in `tests/run.sh`).
+exit-status contract (the `cli failure contract` step in `tests/run.sh`). The
+tooling item below is resolved too: `cx features --json` and `cx check` ship the
+grammar-derived capability document (`src/caps/`, `tests/caps/check.sh`).
 
 - **Undocumented limits: every rejected C construct is learned by trial and
-  error.** [`language.md`](./language.md) is written as "what Cx adds"; what it
+  error.** *(The description below is the state at transcription time;
+  2026-11-26 added the negative table — see the Done note at the end of this
+  item.)* [`language.md`](./language.md) is written as "what Cx adds"; what it
   subtracts is one sentence at the end of §14 (array types, the comma operator,
   storage classes) plus [`required-features.md`](./required-features.md) §1 (six
   gaps). Constructs that rejected the session's sources and appear in *neither*:
@@ -129,6 +133,21 @@ exit-status contract (the `cli failure contract` step in `tests/run.sh`).
   (`for (…; i++)`, prototype-in-`.cx`) that were never isolated and must be
   re-verified rather than documented.
   See [`refinement/limits-undocumented/`](./refinement/limits-undocumented/).
+  *Done 2026-11-26:* the executable list is `cx features --json`, the human
+  negative table is [`language.md`](./language.md) §14, and `for (…; i++)` is
+  confirmed supported (`statements.for_postfix_incr`), so only the
+  prototype-in-`.cx` claim is left to isolate.
+- **Feature ids for the remaining rejections.** `cx features --json` lists
+  thirteen unsupported constructs, and seven of them name their id in the
+  diagnostic.
+  Still a plain `syntax error, unexpected …`:
+  `declarations.void_param_list` (`f(void)`),
+  `declarations.anonymous_struct_typedef`,
+  `declarations.storage_class` (`static`/`extern`/`inline`),
+  `expressions.comma`, `statements.declaration_in_for_init`, and — the session's
+  most expensive gap — `declarations.c_typedef_from_include`, a type that comes
+  from an `#include`d header (`uint8_t`, `size_t`), which needs an
+  unknown-identifier-in-type-position heuristic or a keyword token.
 - **Refinement — transpile-step plumbing friction.** Five snags, each costing a
   configure/build cycle: Meson's `custom_target` rejects path segments in
   `output` (so generated sources cannot live in a subdirectory); a relative
@@ -154,16 +173,6 @@ exit-status contract (the `cli failure contract` step in `tests/run.sh`).
   spent) or document the current behaviour in §17 with the generated shape.
   See
   [`refinement/sm-entry-consumes-event/`](./refinement/sm-entry-consumes-event/).
-- **Tooling — `cx features --json`.** Every item above could have been answered
-  by one query instead of ~60 probes: which statement and operator forms parse,
-  which suffixes the lexer accepts, which declaration forms are legal at file
-  scope, and what is known to crash. `cx --help` lists seven subcommands and
-  nothing about the language surface.
-  *Refinement.* `cx features [--json]` printing a versioned, grammar-derived
-  capability document (so it cannot drift), plus `cx check <file>` as the
-  parse-only probe that a capability loop needs.
-  See
-  [`refinement/features-introspection/`](./refinement/features-introspection/).
 
 ## Considered extensions (not committed)
 

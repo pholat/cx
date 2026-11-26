@@ -19,6 +19,9 @@ It adds syntax sugar over plain c which it compiles to. Any feature, if not ment
     - after creating/changing the SM the only thing to do is to fill in the guards and actions.
     - The sm includes simple graphical editor with import & export: [fsm_play](https://github.com/pholat/fsm_play)
 - LSP that shares the exact parser + symbol table the transpiler uses.
+- `cx features --json`: a capability document naming every construct the front
+  end accepts or rejects (generated from the grammar, so it cannot drift), with
+  `cx check <file>` as the parse-only probe. See [language.md §14](./doc/language.md).
 - Minimal containers support based on klib ( or example on how klib can be used with cx )
 
 The transpiler is build traditional way with yacc and bison. 
@@ -61,7 +64,8 @@ compiler, Cx is a Flex/Bison source-to-source transpiler:
 
 - the output is plain C, so it works with any compiler version;
 - the same reentrant parser powers the LSP, so there is one grammar and no
-  backend/editor drift;
+  backend/editor drift — and `cx features --json` is generated from that same
+  grammar, so the capability report cannot drift either;
 - Clang stays optional — a semantic verifier after transpilation, never the
   frontend.
 
@@ -75,6 +79,7 @@ make            # build ./cx
 make test       # transpile + compile every tests/golden/*.cx
 make ci         # build + tests + output compare + fuzz
 ./cx build file.cx -o file.c
+./cx features --json   # which constructs this cx accepts (and the feature ids)
 ```
 
 A runnable, end-to-end example (generated C + RAII + a klib-backed list) lives

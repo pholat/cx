@@ -103,6 +103,15 @@ void Buf__dtor(struct Buf *self);
 
 - A type is a **single token**: a built-in (`void char short int long float
   double unsigned signed _Bool bool size_t ptrdiff_t`) or any struct name.
+- The C spelling of a struct type is **not** accepted: write `T x;` / `T *p;`,
+  never `struct T x;` / `struct T *p;`. The rejected form is recognised only to
+  be named, so the diagnostic carries
+  `declarations.struct_type_spelling` (see §14).
+- An **array** declarator is not accepted either — `T x[N]` and `T x[]` are
+  recognised only to be named (`declarations.array_type`). Use a pointer, or
+  declare the array inside a `raw { … }` block.
+- A parameter list must name every parameter; C's `(void)` spelling of an empty
+  list is not accepted — write `f()`. See §14 for the whole negative list.
 - Pointers: `T *`. Function pointers: `T (*name)(params)` — the parameter list
   may be empty or unnamed, e.g. `int (*cmp)(int, int)`.
 - Multiple words concatenate into one type (`unsigned int`, `long long`,
@@ -122,7 +131,9 @@ void Buf__dtor(struct Buf *self);
 - `auto x = expr;` infers from the initializer: a call's return type (including
   an `auto` function), a constructor call, a literal, a string, a paren, a cast,
   a function parameter, a comparison/logical operand (`int`), a binary operand,
-  or a global's type.
+  or a global's type. The callee's return type must be known to cx: a function
+  seen only in an `#include`d header is not, so `auto x = <C function>();`
+  reports *cannot infer type for 'auto'* — write the type out.
 - `auto` may be a **function return type**: `auto f(params) { return …; }`
   infers from the first `return expr;` and rewrites the function's symbol, so
   callers — including `auto` at the call site — see the resolved type. Inference
@@ -144,6 +155,15 @@ postfix), assignment `=` and compound `+= -= *= /= %=`, the conditional
 `||`), unary `-`, casts `(T)expr`, `sizeof(...)` / `sizeof expr`, field access
 `.` and `->`, subscript `[]`, address-of `&`, dereference `*`, calls, and
 parentheses.
+
+The compound-assignment list is **exhaustive**: `|=`, `&=`, `^=`, `<<=`, `>>=`
+are rejected, with a diagnostic naming
+`expressions.bitwise_compound_assign` (write `x = x | y`). Likewise the
+literals: a decimal or octal integer passes through as written, while a hex
+literal (`0x02`), an integer suffix (`4U`, `1L`), a character literal (`'c'`)
+and a float (`3.5`) are rejected with `lexer.hex_literal`, `lexer.int_suffix`,
+`lexer.char_literal` and `lexer.float_literal`. The comma operator is not
+supported (§14). `cx features --json` answers all of this from one table.
 
 ### Associated calls — `Type::method(…)`
 
@@ -430,20 +450,44 @@ definitions are emitted. The header is the single source of the type shape.
 
 Cx accepts plain C declarations, statements and expressions (structs, enums,
 typedefs, functions, file-scope variable declarations, `if`/`else`, `while`,
-`do … while`, `for`,
-`switch`/`case`/`default`, `goto`/labels, the conditional `?:`, casts, `sizeof`,
-pointer types, subscript `[]`, function-pointer declarators, …) without changing
-them. A few structural points:
+`do … while`, `for`, `switch`/`case`/`default`, `goto`/labels, the conditional
+`?:`, casts, `sizeof`, pointer types, subscript `[]`, function-pointer
+declarators, …). It is **not** a superset of C, though: a few C spellings are
+rejected on purpose. This table is the negative list, in one place; the
+authoritative, machine-readable copy is `cx features --json` (generated from the
+grammar, see [`technical.md`](./technical.md) §3), and each construct it lists
+under `diagnostics` names its own feature id in the diagnostic:
+
+| not accepted | feature id | write instead |
+| :-- | :-- | :-- |
+| `struct T x;`, `struct T *p` | `declarations.struct_type_spelling` | `T x;`, `T *p` |
+| `T x[N]`, `T x[]` | `declarations.array_type` | a pointer, or an array in `raw { … }` |
+| `typedef struct { … } T;` | `declarations.anonymous_struct_typedef` | `struct T { … };` then `typedef T U;` |
+| `f(void)` | `declarations.void_param_list` | `f()` |
+| `x \|= y`, `&=`, `^=`, `<<=`, `>>=` | `expressions.bitwise_compound_assign` | `x = x \| y` |
+| the comma operator (`a = 1, b = 2`) | `expressions.comma` | separate statements |
+| `for (int i = 0; …)` | `statements.declaration_in_for_init` | declare `i` before the loop |
+| `0x02` | `lexer.hex_literal` | decimal, or a `#define` |
+| `4U`, `1L` | `lexer.int_suffix` | drop the suffix |
+| `'c'` | `lexer.char_literal` | an `enum`, or a C macro via `NAME!( … )` |
+| `3.5` | `lexer.float_literal` | integers, or a `raw` block |
+| a type from an `#include`d header (`uint8_t`, `size_t`) | `declarations.c_typedef_from_include` | declare types in cx, or keep them in `raw` |
+| `static` / `extern` / `inline` | `declarations.storage_class` | `#[inline]`; `raw` for linkage |
+
+Structural points that are not about a single construct:
 
 - A `struct` / `typedef` declaration requires a trailing `;`.
 - A constructor/destructor is declared inside the struct; `#[ctor]` / `#[dtor]`
-  are rejected.
-- There are no `static` / `extern` / `inline` storage-class keywords yet
-  (`#[inline]` covers inlining); array types and the comma operator are also
-  missing. See [`required-features.md`](./required-features.md) and
-  [`roadmap.md`](./roadmap.md).
+  are rejected. A body-less *constructor* declaration (`Counter(int);`) is not
+  accepted — see [`technical.md`](./technical.md) §7.
+- A file-scope `raw { … }` in a `.cx` that has a paired `.hx` is **dropped**
+  (the header owns the declarations); declare state in the header, or in the
+  `.cx` without a paired `.hx`.
 - Names of locals/parameters are not offered by the *general* completion list —
   they are not in the symbol table — but they do drive receiver-type features.
+
+[`required-features.md`](./required-features.md) groups the same gaps by theme,
+with the klib/C-interop notes.
 
 ## 15. Keyword style
 

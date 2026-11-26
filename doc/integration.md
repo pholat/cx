@@ -18,12 +18,14 @@ debugging, and editor setup. The language itself is documented in
 | Command | Purpose |
 | :--- | :--- |
 | `cx build <file.cx\|file.hx> [-o <out>] [-g]` | Transpile one file to C (stdout if `-o` is omitted; `-g` adds statement-level `#line`) |
+| `cx check <file.cx\|file.hx>` | Parse only: `stdout` empty, exit status is the answer (a build-step guard, or a probe) |
 | `cx expand <file.cx>` | Print the source after `macro_rules!` expansion |
 | `cx dump <file.cx>` | Parse and print the AST (debugging) |
 | `cx compdb <dir\|file.c>... [--include DIR]...` | Write a `compile_commands.json` for clangd / C tooling |
+| `cx features [--json]` | Print the capability document: which constructs this cx accepts, with the feature ids |
 | `cx new-feature <name>` | Scaffold a new `src/features/<name>/` module |
 | `cx lsp` | Run the language server on stdio |
-| `cx --version` | Print the version |
+| `cx --help` / `cx --version` | Usage / version |
 
 Example:
 
@@ -298,9 +300,17 @@ cx expand src/counter.cx
 
 ## 5. Current limitations
 
-Integration-relevant limitations (the full list is in
-[`roadmap.md`](./roadmap.md) and [`required-features.md`](./required-features.md)):
+The construct-level negative list — every C spelling this cx rejects, with the
+workaround — is [`language.md`](./language.md) §14 and, machine-readably,
+`cx features --json`; what is *planned* is in [`roadmap.md`](./roadmap.md) and
+[`required-features.md`](./required-features.md). Integration-relevant ones:
 
+- **A few C spellings are rejected outright** — `struct T x;`, `T x[N]`,
+  `f(void)`, `0x…`, `4U`, `'c'`, `3.5`, `|=` and the rest of that assignment
+  family, `static`/`extern`/`inline`, and a type that comes only from an
+  `#include`d header. Both `cx build` and `cx check` fail on them; where the
+  parser recognises the form, the diagnostic names the feature id (so a build
+  log can be matched against `cx features --json`).
 - **Structs require a trailing `;`** (`};`), exactly like C/C++.
 - **`.`/`->` method calls resolve local/parameter/global receivers**, including
   chained (`a.b().c()`) and computed (`make().m()`, `arr[i].m()`) ones; when the

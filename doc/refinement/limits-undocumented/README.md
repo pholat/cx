@@ -83,5 +83,8 @@ an exhaustive delta list, an author's cheapest strategy is to write what C would
 allow and let the compiler object — which is exactly what happened, at one round
 trip per construct.
 
-The executable form of the missing list is
-[`../features-introspection/`](../features-introspection/).
+The executable form of the missing list is [`../../language.md`](../../language.md)
+§14 (the negative table, with the workaround per row) and, machine-readably,
+`cx features --json` — generated from the grammar, so a construct that is
+rejected has a name and an id ([`../../technical.md`](../../technical.md) §3,
+checked by `tests/caps/check.sh`).

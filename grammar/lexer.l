@@ -13,6 +13,23 @@
 #include "cx/parser.h"
 #include "parser.h" /* Bison-generated token definitions */
 
+/* A construct the lexer recognises only in order to reject it (see
+ * `include/cx/caps.h`): the diagnostic names the feature id from the capability
+ * document, and the offending text is handed back as `token` so the parse
+ * continues and the construct is reported once, not as a cascade of syntax
+ * errors. The matching grammar rule is tagged `UNSUPPORTED <id>`, which is what
+ * `tools/gen_caps.py` reads. */
+static int cx_unsup(CxParseCtx *c, YYLTYPE *loc, YYSTYPE *yylval,
+                    const char *id, const char *what, const char *text,
+                    int len, int token) {
+    cx_caps_diag(c->diags,
+                 (CxSpan){loc->first_line, loc->first_column,
+                          loc->last_line, loc->last_column},
+                 id, what);
+    yylval->str = cx_arena_strndup(c->arena, text, (size_t)len);
+    return token;
+}
+
 /* Track line/column explicitly (rather than relying on Flex's yylineno
  * timing) so locations are exact, including across multi-line tokens. */
 #define YY_USER_ACTION                                                       \
@@ -224,6 +241,20 @@ IDENT   [A-Za-z_][A-Za-z0-9_]*
 <MACROCAP>.                    { cx_buf_putc(&yyget_extra(yyscanner)->macro_args, yytext[0]); }
 <MACROCAP><<EOF>>              { BEGIN(INITIAL); return 0; }
 
+    /* Literals the lexer recognises only to reject (see cx_unsup above): each
+     * names its feature id and hands the text back as an INT_LITERAL, so the
+     * parse continues and one diagnostic is produced rather than a cascade.
+     * (Indented: Flex copies indented lines verbatim; a column-0 comment here
+     * would be read as a rule.) The `UNSUPPORTED <id>` tag is what
+     * `tools/gen_caps.py` reads. */
+    /* UNSUPPORTED lexer.hex_literal */
+0[xX][0-9a-fA-F]+[uUlL]*    { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "lexer.hex_literal", "a hex literal", yytext, yyleng, INT_LITERAL); }
+    /* UNSUPPORTED lexer.int_suffix */
+{DIGIT}+[uUlL]+             { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "lexer.int_suffix", "an integer suffix", yytext, yyleng, INT_LITERAL); }
+    /* UNSUPPORTED lexer.char_literal */
+'(\\.|[^'\\])*'             { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "lexer.char_literal", "a character literal", yytext, yyleng, INT_LITERAL); }
+    /* UNSUPPORTED lexer.float_literal */
+{DIGIT}+\.{DIGIT}+[fFlL]?   { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "lexer.float_literal", "a floating-point literal", yytext, yyleng, INT_LITERAL); }
 {DIGIT}+                    { yylval->str = cx_arena_strndup(yyget_extra(yyscanner)->arena, yytext, (size_t)yyleng); return INT_LITERAL; }
 \"(\\.|[^"\\])*\"           { yylval->str = cx_arena_strndup(yyget_extra(yyscanner)->arena, yytext, (size_t)yyleng); return STRING_LITERAL; }
 {IDENT}                     { CxParseCtx *c = yyget_extra(yyscanner); char *s = cx_arena_strndup(c->arena, yytext, (size_t)yyleng); yylval->str = s; return cx_typeset_has(&c->types, s) ? TYPE_NAME : IDENT; }
@@ -235,6 +266,16 @@ IDENT   [A-Za-z_][A-Za-z0-9_]*
 "*="                        { return STAREQ; }
 "/="                        { return SLASHEQ; }
 "%="                        { return PERCENTEQ; }
+    /* The bitwise/shift compound assignments: the supported family is
+     * `+= -= *= /= %=`; these are recognised only to name the feature, and the
+     * operator text goes to the `UNSUPASSIGN` grammar rule (so `cx dump` shows
+     * what was written). */
+    /* UNSUPPORTED expressions.bitwise_compound_assign */
+"|="                        { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "expressions.bitwise_compound_assign", "the '|=' operator", yytext, yyleng, UNSUPASSIGN); }
+"&="                        { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "expressions.bitwise_compound_assign", "the '&=' operator", yytext, yyleng, UNSUPASSIGN); }
+"^="                        { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "expressions.bitwise_compound_assign", "the '^=' operator", yytext, yyleng, UNSUPASSIGN); }
+"<<="                       { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "expressions.bitwise_compound_assign", "the '<<=' operator", yytext, yyleng, UNSUPASSIGN); }
+">>="                       { return cx_unsup(yyget_extra(yyscanner), yylloc, yylval, "expressions.bitwise_compound_assign", "the '>>=' operator", yytext, yyleng, UNSUPASSIGN); }
 "<<"                        { return SHL; }
 ">>"                        { return SHR; }
 "&&"                        { return ANDAND; }

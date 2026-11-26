@@ -80,6 +80,10 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %token YIELD AWAIT TERMINATE
 %token EQ NE LE GE ANDAND OROR FATARROW
 %token INC DEC PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ SHL SHR
+/* A bitwise/shift compound assignment (`|=` and friends): the lexer recognises
+ * it only to reject it with a feature-id diagnostic (`cx features --json`), so
+ * there is exactly one token. `grammar/lexer.l` carries the text in `str`. */
+%token <str> UNSUPASSIGN
 
 %type <node> translation_unit external_decl namespace_decl struct_decl
 %type <node> destructor_decl constructor_decl function_decl var_decl block stmt
@@ -95,7 +99,7 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %type <vec>  impl_param_list attributes unpack_names
 %type <vec>  enum_members enum_member_list
 
-%right '=' PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ
+%right '=' PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ UNSUPASSIGN
 %right '?'
 %left  OROR
 %left  ANDAND
@@ -445,6 +449,20 @@ type:
      * enums: `Machine::State` / `Machine::Event`); lowers to `Type__sub`. */
     | TYPE_NAME SCOPE IDENT
         { $$ = cx_arena_printf(ctx->arena, "%s__%s", $1, $3); }
+    /* `struct T x` — the C spelling of a type. It is not Cx (a type is a single
+     * name), so this is recognised only to name the feature and keep the rest of
+     * the declaration parsing; the spelling is preserved in the type text. */
+    /* UNSUPPORTED declarations.struct_type_spelling */
+    | STRUCT IDENT
+        { cx_caps_diag(ctx->diags, SPAN(@$),
+                       "declarations.struct_type_spelling",
+                       "the 'struct T x' spelling");
+          $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
+    | STRUCT TYPE_NAME
+        { cx_caps_diag(ctx->diags, SPAN(@$),
+                       "declarations.struct_type_spelling",
+                       "the 'struct T x' spelling");
+          $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
     ;
 
 /* A cast/`sizeof` type. Deliberately *excludes* the qualified `Type::sub` form
@@ -487,6 +505,18 @@ one_decl:
         { $$ = $1; CxNode *call = MK(CX_NODE_EXPR_CALL, (@$));
           call->name = $3; call->children = $5; $$->init = call;
           SETSPAN($$, (@$)); }
+    /* An array declarator — `T x[N]` / `T x[]`. Cx has no array types, so this
+     * is recognised only to name the feature; the declarator is kept (without
+     * its size) so the declaration parses to a single diagnostic. */
+    /* UNSUPPORTED declarations.array_type */
+    | declarator '[' expr ']'
+        { cx_caps_diag(ctx->diags, SPAN(@$), "declarations.array_type",
+                       "an array declarator");
+          $$ = $1; SETSPAN($$, (@$)); }
+    | declarator '[' ']'
+        { cx_caps_diag(ctx->diags, SPAN(@$), "declarations.array_type",
+                       "an array declarator");
+          $$ = $1; SETSPAN($$, (@$)); }
     ;
 
 block:
@@ -720,6 +750,13 @@ expr:
         { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = "/="; $$->lhs = $1; $$->rhs = $3; }
     | expr PERCENTEQ expr
         { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = "%="; $$->lhs = $1; $$->rhs = $3; }
+    /* `x |= y` and the rest of the bitwise/shift compound family: recognised
+     * only to name the feature (`expressions.bitwise_compound_assign`), keeping
+     * the operator so `cx dump` shows what was written. Like every other binary
+     * operator, this adds the two usual postfix conflicts (`expr • '['`,
+     * `expr • ARROW`), which resolve in favour of the longer match as in C. */
+    | expr UNSUPASSIGN expr
+        { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
     ;
 
 arg_list:
