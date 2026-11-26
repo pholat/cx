@@ -1,8 +1,8 @@
 # Cx — Roadmap
 
 > Living document. Tracks **unfinished work only** — shipped features live in
-> [`technical.md`](./technical.md) and [`language.md`](./language.md), with the
-> dated history in [`changelog.md`](./changelog.md). Update **this file** when
+> [`technical.md`](./technical.md) and [`language.md`](./language.md).
+> Update **this file** when
 > priorities or the design direction change. `technical.md` §8 is just a
 > pointer here.
 >
@@ -11,7 +11,6 @@
 > [`generics.md`](./generics.md) (traits/attributes/generics rationale),
 > [`macro-rules.md`](./macro-rules.md) (`macro_rules!` reference),
 > [`required-features.md`](./required-features.md) (remaining C/klib gaps),
-> [`changelog.md`](./changelog.md) (session-by-session history),
 > [`refinement/`](./refinement/) (transcribed failure examples for the items
 > below).
 

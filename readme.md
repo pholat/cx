@@ -98,7 +98,6 @@ kebab-case**.
 | [`doc/technical.md`](./doc/technical.md) | **Start here.** Living map of the codebase: build, codegen passes, sema, gotchas. |
 | [`doc/language.md`](./doc/language.md) | The implemented language surface, rule by rule (syntax → lowering). |
 | [`doc/roadmap.md`](./doc/roadmap.md) | Priorities, known issues, and the **Refinement** backlog. |
-| [`doc/changelog.md`](./doc/changelog.md) | Session log / history. |
 | [`doc/generics.md`](./doc/generics.md) | Traits, attributes, generics rationale. |
 | [`doc/macro-rules.md`](./doc/macro-rules.md) | `macro_rules!` reference. |
 | [`doc/integration.md`](./doc/integration.md) | Using Cx from a C build + editor setup. |

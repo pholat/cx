@@ -2,7 +2,7 @@
 
 > **Living document.** Read this first when starting a session. At the end of
 > every session, update [`language.md`](./language.md) / §4 below,
-> [`roadmap.md`](./roadmap.md), and append to [`changelog.md`](./changelog.md).
+> [`roadmap.md`](./roadmap.md).
 > Keep it accurate — it is the map of the codebase.
 >
 > Doc filenames are **lowercase kebab-case**; use that style for anything new.
@@ -12,7 +12,6 @@ Related docs:
 - [`../readme.md`](../readme.md) — entry point and architecture diagram
 - [`language.md`](./language.md) — **the language surface** (syntax → lowering)
 - [`roadmap.md`](./roadmap.md) — priorities and the refinement backlog
-- [`changelog.md`](./changelog.md) — session log / history
 - [`generics.md`](./generics.md) — traits, attributes, generics rationale
 - [`macro-rules.md`](./macro-rules.md) — full `macro_rules!` reference
 - [`lsp.md`](./lsp.md) — language-server features
@@ -53,7 +52,6 @@ nested and parallel states, with `.`/`->` receiver completion), a
 **`macro_rules!`-generated static map** (`std/static_map.hx`), and
 **coroutines** (`#[coro]` promises with `yield` / `await` / `terminate`).
 
-For the dated details of any item, see [`changelog.md`](./changelog.md).
 
 ### Why this architecture
 
@@ -84,7 +82,6 @@ cx/
 │   ├── technical.md            # this file: implementation map
 │   ├── language.md             # language surface (syntax → lowering)
 │   ├── roadmap.md              # priorities + refinement backlog
-│   ├── changelog.md            # session log
 │   ├── generics.md             # traits/attributes/generics rationale
 │   ├── macro-rules.md          # macro_rules! reference
 │   ├── lsp.md                  # LSP features
@@ -652,8 +649,7 @@ there so roadmap changes do not churn this file.
 
 ## 9. Changelog
 
-The session log lives in [`changelog.md`](./changelog.md). Append a dated entry
-there at the end of every session.
+Do not keep changelog.
 
 ---
 
@@ -723,11 +719,10 @@ to the coro plus its context (status, result, parameters) — where any status b
 
 At the end of a session:
 
-1. Append a dated entry to [`changelog.md`](./changelog.md).
-2. Move finished items out of [`roadmap.md`](./roadmap.md), and add any new
+1. Move finished items out of [`roadmap.md`](./roadmap.md), and add any new
    gaps/gotchas to §7.
-3. Update [`language.md`](./language.md) when the language surface changes; if
+2. Update [`language.md`](./language.md) when the language surface changes; if
    affected, update §5 (codegen) and §6 (semantics) here.
-4. Keep [`roadmap.md`](./roadmap.md) and
+3. Keep [`roadmap.md`](./roadmap.md) and
    [`required-features.md`](./required-features.md) consistent.
-5. Keep doc filenames **lowercase kebab-case**.
+4. Keep doc filenames **lowercase kebab-case**.
