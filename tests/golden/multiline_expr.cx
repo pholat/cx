@@ -1,0 +1,11 @@
+/* A multi-line `|` continuation is ordinary C and parses. Kept as a positive
+ * test because a session blamed exactly this shape for a parse error that came
+ * from the import graph instead. */
+int mask_bits() {
+    int flags = 1
+              | 2
+              | 4;
+    int shifted = (3 - 1) << 4
+                | (2 - 1) << 8;
+    return flags | shifted;
+}

@@ -18,7 +18,7 @@ Legend for the *after the fix* column:
 
 | # | construct | session evidence | `language.md` today | after the fix |
 | --: | :-- | :-- | :-- | :-- |
-| 1 | file-scope variable `int x = 1;`, `T *p;` | SIGSEGV, status 139 (`../segfault-file-scope-decl/`) | not mentioned | **support** — a crash on valid C cannot be answered with a doc line |
+| 1 | file-scope variable `int x = 1;`, `T *p;` | SIGSEGV, status 139 | not mentioned | **support** — *done* (2026-11-26, `tests/golden/global_var.cx`); §4 documents file-scope declarations |
 | 2 | array type `T x[N]` | `probe.cx:4:17: unexpected '['` | §14, one clause; `required-features.md` §1 | **list** |
 | 3 | array member of a `struct` | worked only as `raw { uint8_t data[512]; }` | §8 permits `raw` as a struct member; never says an array member needs it | **list** (or **support**), but say it where struct members are described, not only in §14 |
 | 4 | a type that comes from an `#include`d header (`uint8_t`, `uint32_t`, `size_t`, `Ping_t`) | `header_types.hx:4:5: unexpected IDENT`; `fp.hx:3:9: unexpected IDENT` for `typedef uint32_t u32;`; `reg.cx:12:11: unexpected '*'` for a `CallbackTable *` return | §4 says a type is a builtin or a struct name, and that a `typedef` **written in cx** registers a name. Nothing says a prelude `#include` contributes no types | **state** — this is the single most expensive gap of the session; it forced hand-written `typedef unsigned char uint8_t;` in every header |
@@ -33,7 +33,7 @@ Legend for the *after the fix* column:
 | 13 | `const` at file scope | masked by the diamond-import error, never isolated | not mentioned | resolved by row 1 |
 | 14 | file-scope `raw { static … }` in a `.cx` that has a paired `.hx` | block present in the source, absent from the generated `.c` → `'g_fp' undeclared` at C compile time | §12 says the header's declarations are skipped; `raw` is not named in that set | **state** at minimum; a silent drop is worse than either answer |
 | 15 | prototype inside a `.cx` | `reg.cx:12:11: unexpected '*'` | §12 describes the `.hx`/`.cx` split but not whether a `.cx` may repeat a prototype | re-verify apart from row 4, then **state** |
-| 16 | diamond import (two `.hx` → one shared `.hx`) | `dm.cx:7:25` (`../diamond-imports/`) | §12 mentions cycles only | **fix**, then §12 states that re-importing a module is a no-op |
+| 16 | diamond import (two `.hx` → one shared `.hx`) | `dm.cx:7:25` | §12 mentions cycles only | **fix** — *done* (2026-11-26, `tests/golden/import_diamond/`); §12 states a resolved path is imported once |
 | 17 | `sm` `[*] -> s` spends the first event | `../sm-entry-consumes-event/` | §17 documents `[*]` but not dispatch in `entry` | **state** (or **fix** by moving the entry move into `init()`) |
 
 Rows 1, 4, 5 and 14 are the ones that were missing from the first pass of this

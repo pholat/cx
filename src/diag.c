@@ -24,6 +24,13 @@ int cx_diaglist_has_errors(const CxDiagList *list) {
     return 0;
 }
 
+int cx_diaglist_count_errors(const CxDiagList *list) {
+    int n = 0;
+    for (int i = 0; i < list->len; i++)
+        if (list->items[i].severity == CX_DIAG_ERROR) n++;
+    return n;
+}
+
 void cx_diag_add(CxDiagList *list, CxSeverity severity, CxSpan span,
                  const char *fmt, ...) {
     if (list->len == list->cap) {
@@ -37,6 +44,7 @@ void cx_diag_add(CxDiagList *list, CxSeverity severity, CxSpan span,
     CxDiagnostic *d = &list->items[list->len++];
     d->severity = severity;
     d->span = span;
+    d->file = list->filename;
     va_list ap;
     va_start(ap, fmt);
     vsnprintf(d->message, sizeof d->message, fmt, ap);
@@ -71,9 +79,10 @@ static const char *severity_name(CxSeverity s) {
 }
 
 void cx_diaglist_print(const CxDiagList *list, FILE *out) {
-    const char *file = list->filename ? list->filename : "<input>";
+    const char *fallback = list->filename ? list->filename : "<input>";
     for (int i = 0; i < list->len; i++) {
         const CxDiagnostic *d = &list->items[i];
+        const char *file = d->file ? d->file : fallback;
         fprintf(out, "%s:%d:%d: %s: %s\n", file, d->span.first_line,
                 d->span.first_column, severity_name(d->severity), d->message);
     }

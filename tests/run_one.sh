@@ -42,28 +42,33 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
 # Headers first, so imports and paired `.hx` includes resolve during compile.
-for h in "$golden"/*.hx "$golden"/std/*.hx; do
+# A multi-file case directory (`tests/golden/<case>/`) is mirrored into $tmp.
+for h in "$golden"/*.hx "$golden"/*/*.hx; do
     [ -e "$h" ] || continue
+    case "$h" in *.fail.hx) continue ;; esac
     rel=${h#"$golden/"}
     name=${rel%.hx}
     mkdir -p "$tmp/$(dirname "$name")"
     "$cx" build "$h" -o "$tmp/$name.h"
 done
 
+# The golden-relative stem keeps case directories apart; a path outside
+# tests/golden keeps its basename.
+rel=${src#"$golden/"}
+[ "$rel" = "$src" ] && rel=${src##*/}
+name=${rel%.*}
+mkdir -p "$tmp/$(dirname "$name")"
+
 case "$src" in
     *.hx)
-        rel=${src#"$golden/"}
-        name=${rel%.hx}
-        mkdir -p "$tmp/$(dirname "$name")"
         "$cx" build "$src" -o "$tmp/$name.h"
-        ${CC:-cc} -std=gnu11 -Wall -Wextra -I"$tmp" -I"$root/submodules/klib" \
-            -fsyntax-only -x c "$tmp/$name.h"
+        ${CC:-cc} -std=gnu11 -Wall -Wextra -I"$tmp/$(dirname "$name")" -I"$tmp" \
+            -I"$root/submodules/klib" -fsyntax-only -x c "$tmp/$name.h"
         ;;
     *)
-        name=$(basename "$src" .cx)
         "$cx" build "$src" -o "$tmp/$name.c"
-        ${CC:-cc} -std=gnu11 -Wall -Wextra -I"$tmp" -I"$root/submodules/klib" \
-            -c "$tmp/$name.c" -o "$tmp/$name.o"
+        ${CC:-cc} -std=gnu11 -Wall -Wextra -I"$tmp/$(dirname "$name")" -I"$tmp" \
+            -I"$root/submodules/klib" -c "$tmp/$name.c" -o "$tmp/$name.o"
         ;;
 esac
 

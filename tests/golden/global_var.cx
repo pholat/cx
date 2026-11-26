@@ -1,0 +1,17 @@
+/* File-scope declarations.
+ *
+ * Regression: a file-scope `int x = 1;` / `int *p;` segfaulted `cx build`.
+ * `collect.c` read the declaration node's name, but a declaration's name lives
+ * on its declarator children (`int a, b = 2;` is one declaration with two
+ * children), so the name was NULL. One symbol per declarator is the fix. */
+int g_counter = 1;
+int g_zero;
+int g_a, g_b = 2;
+int *g_ptr;
+
+int entry() {
+    g_ptr = &g_counter;
+    g_zero = *g_ptr + g_a + g_b;
+    auto copy = g_zero; /* infers `int` from the global's symbol */
+    return copy;
+}

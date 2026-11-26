@@ -42,8 +42,9 @@ sources could be written.
 | file-scope `raw { static … }` in a `.cx` with a paired `.hx` | no error: the block is present in the source and absent from the generated `.c`, so the C compiler reports `'g_fp' undeclared` in the `.cx`'s own functions |
 
 `probe.cx` is the file that produced the array, `f(void)` and `4U` rows in
-sequence: fixing one moved the error to the next, and fixing those two moved it
-to the segfault (see [`../segfault-file-scope-decl/`](../segfault-file-scope-decl/)).
+sequence: fixing one moved the error to the next, and fixing those two exposed
+the file-scope-declaration segfault (fixed 2026-11-26;
+`tests/golden/global_var.cx`).
 
 The `#include`d-typedef row is the expensive one. It is why `probe.hx` had to
 open with `typedef unsigned char uint8_t;` — and why every header in the target

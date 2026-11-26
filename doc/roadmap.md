@@ -75,13 +75,11 @@ is in **Refinement** below.
 
 ### Tooling / infrastructure
 
-- **File-scope variable declarations crash `cx build`** (`int x = 1;`,
-  `int *p;` → SIGSEGV): `collect.c`'s `CX_NODE_VAR_DECL` case passes `n->name`
-  to `symbol_new`, but the name of a declaration lives on its declarator child,
-  so `n->name` is NULL and `cx_arena_strdup(NULL)` dereferences it. An
-  `int x, y;` row has one child per declarator, so the fix is one symbol per
-  child. No golden declares a file-scope variable, so the path was never
-  exercised.
+- **Globals inside a `namespace` are not mangled** — `namespace a { int x; }`
+  emits `int x;` (a file-scope declaration keeps its bare C name, `language.md`
+  §4), so two namespaces cannot both declare `x`. Mangling needs an
+  identifier→global resolution in sema: a local of the same name must shadow the
+  global, so it cannot be done by bare-name lookup at emit time.
 - `#line` for declarations that came from an *import* (they map to the importing
   file today), and a body-less *constructor* declaration (`Counter(int);` — the
   `(` collides with a function-pointer member; see `technical.md` §7).
@@ -98,6 +96,13 @@ point at the wrong place, an exit status the caller cannot read, undocumented
 links a distilled example under [`refinement/`](./refinement/); those examples
 are transcribed from the session, not verified, and are to be checked when the
 item is resolved.
+
+Resolved in session 2026-11-26 — the four bugs that were listed here, each now
+a golden test: the file-scope-declaration crash
+(`tests/golden/global_var.cx`), diamond imports
+(`tests/golden/import_diamond/`), diagnostics naming the wrong file/line/token
+(`tests/golden/import_diagnostic/`, `tests/golden/multiline_expr.cx`) and the
+exit-status contract (the `cli failure contract` step in `tests/run.sh`).
 
 - **Undocumented limits: every rejected C construct is learned by trial and
   error.** [`language.md`](./language.md) is written as "what Cx adds"; what it
@@ -124,57 +129,6 @@ item is resolved.
   (`for (…; i++)`, prototype-in-`.cx`) that were never isolated and must be
   re-verified rather than documented.
   See [`refinement/limits-undocumented/`](./refinement/limits-undocumented/).
-- **Bug — a file-scope declaration segfaults `cx build`.** `int x = 1;`,
-  `int *p;` and `T *p = storage;` at file scope exit with SIGSEGV (status 139)
-  and print nothing, while `struct T v;` at the same place reports a normal
-  parse error. Root cause is already recorded below under *Tooling /
-  infrastructure* (`collect.c` passes `n->name`, NULL for a declaration, to
-  `symbol_new`). A crash cannot be told apart from bad source by the caller, so
-  the session restructured its sources around it — every buffer and register
-  poke moved into `raw { }` behind an accessor — instead of reporting it.
-  *Refinement.* Fix the crash, and turn an unhandled node into a diagnostic: a
-  transpiler must not die on input that is valid C.
-  See
-  [`refinement/segfault-file-scope-decl/`](./refinement/segfault-file-scope-decl/).
-- **Bug — diamond imports break the parse.** Two headers that both `import` a
-  common third header make the importing `.cx` fail with
-  `syntax error, unexpected ';', expecting IDENT or TYPE_NAME or '*' or '('` at
-  a line that cannot hold the fault. The same file parses when the two headers
-  do not share an import, and when the shared header is reached only
-  transitively, so the trigger is the second *sibling* path to one module. §12
-  documents cycles being skipped, not this. Cost: ten bisection steps, then a
-  rewrite of every header in the target to be self-contained — which is also
-  what blocks the natural "one base header" layout.
-  *Refinement.* Key the imported-symbol table by resolved path so the second
-  import of a module is a no-op rather than a re-parse.
-  See [`refinement/diamond-imports/`](./refinement/diamond-imports/).
-- **Bug — parse diagnostics name the wrong file, line or token.** Three shapes,
-  all from the session. (a) A parse error inside an imported `.hx` is reported
-  against the *importing* file at the imported file's line number:
-  `probe.cx:3:9: unexpected STRUCT` while line 3 of `probe.cx` is
-  `uint32_t s_counter = 0;` and the `struct` is on line 3 of `probe.hx`.
-  (b) A location that cannot exist: `dm.cx:7:25` for a six-line file, or
-  `c8.cx:7:25` pointing at column 25 of `#define SYS_CLOCK_HZ 250000000`.
-  (c) A message naming a token that is not at that position — `unexpected ';'`
-  where the file has a type name or a digit. The session's detour (blaming, then
-  un-writing, three multi-line `|` expressions that changed nothing) is the
-  direct consequence.
-  *Refinement.* Carry a source span through import expansion and report the span
-  of the offending token; never emit a location outside the named file.
-  See
-  [`refinement/multiline-expression-parse-error/`](./refinement/multiline-expression-parse-error/).
-- **Bug — success and failure look the same in a pipeline.** `cx build` exits 1
-  on a parse error when run bare, but the session's idiom
-  (`cx build x.cx -o x.c 2>&1 | head; echo $?`) reports `head`'s status, so
-  `rc=0` appeared next to `error: syntax error…` more than once and turns were
-  lost re-checking whether an output file had been written. Related: the same
-  diagnostics go to `stderr`, so a harness capturing only `stdout` printed an
-  empty message for ten failing builds.
-  *Refinement.* Diagnostics on `stderr` only, a final
-  `cx: N error(s) — no output written` line on failure, never a stale `-o`
-  artefact, and the unpiped invocation shown in
-  [`integration.md`](./integration.md).
-  See [`refinement/exit-code-illusion/`](./refinement/exit-code-illusion/).
 - **Refinement — transpile-step plumbing friction.** Five snags, each costing a
   configure/build cycle: Meson's `custom_target` rejects path segments in
   `output` (so generated sources cannot live in a subdirectory); a relative

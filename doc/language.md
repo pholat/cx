@@ -111,6 +111,14 @@ void Buf__dtor(struct Buf *self);
   registers the name as a type, and emits the alias verbatim.
 - Multiple declarators share one type: `int a, b = 2, c;` (each with its own
   optional initializer). A struct field list may do the same: `int x, y;`.
+- A declaration is allowed at **file scope** as well as in a block
+  (`int counter = 1;`, `int *p;`, `int a, b = 2;`). Each declarator becomes a
+  global symbol of the declared type; the emitted C is the declaration itself,
+  in the globals pass after the function bodies. A file-scope name keeps its
+  **bare** C name even inside a `namespace` (see
+  [`roadmap.md`](./roadmap.md) § *Tooling / infrastructure*), so it must be
+  unique across the program. File-scope constructor calls are not supported
+  (emitted as a comment).
 - `auto x = expr;` infers from the initializer: a call's return type (including
   an `auto` function), a constructor call, a literal, a string, a paren, a cast,
   a function parameter, a comparison/logical operand (`int`), a binary operand,
@@ -386,9 +394,16 @@ A `.cx` can pull in another module with `import "mod.hx";`:
   emitted);
 - the generated C gets `#include "mod.h"`.
 
-Imports are declaration-only. Paths resolve relative to the importing file;
-cycles are skipped. Modules may live in subdirectories — `import "std/std.hx";`
-generates `#include "std/std.h"`.
+Imports are declaration-only. Paths resolve relative to the importing file.
+**Each resolved path is imported once per build**: a module reached a second time
+— through another sibling (two headers that both `import` a common third, a
+"diamond") or through a cycle — is a no-op rather than a re-parse. Modules may
+live in subdirectories — `import "std/std.hx";` generates `#include "std/std.h"`.
+
+A diagnostic raised while parsing an import names **the imported file** (with
+that file's line and column), never the importer: the parser switches the
+reported file for the duration of the nested parse. The editor behaves the same
+way — `cx lsp` publishes a diagnostic only under the document it belongs to.
 
 **Paired `.hx`/`.cx` model.** When a `.cx` is built and a sibling `.hx` with the
 same basename exists (`foo.cx` ⇄ `foo.hx`), the transpiler pairs them: the
@@ -414,7 +429,8 @@ definitions are emitted. The header is the single source of the type shape.
 ## 14. What is *not* an extension
 
 Cx accepts plain C declarations, statements and expressions (structs, enums,
-typedefs, functions, `if`/`else`, `while`, `do … while`, `for`,
+typedefs, functions, file-scope variable declarations, `if`/`else`, `while`,
+`do … while`, `for`,
 `switch`/`case`/`default`, `goto`/labels, the conditional `?:`, casts, `sizeof`,
 pointer types, subscript `[]`, function-pointer declarators, …) without changing
 them. A few structural points:

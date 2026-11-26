@@ -1,0 +1,14 @@
+/* A file-scope variable inside a namespace.
+ *
+ * The declaration is collected as a namespace-qualified symbol, but the emitted
+ * C name is still bare — global name mangling is a roadmap item (see
+ * roadmap.md § *Tooling / infrastructure*), so a namespaced global has to be
+ * unique across the program. */
+namespace app {
+    int counter = 0;
+
+    int bump() {
+        counter = counter + 1;
+        return counter;
+    }
+}

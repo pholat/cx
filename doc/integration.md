@@ -264,6 +264,29 @@ Two things make the generated code feel like first-class source:
   so what the editor flags is exactly what the build flags:
   `file.cx:11:5: error: syntax error, unexpected IDENT, expecting ';'`.
 
+### Reading the exit status
+
+`cx build` reports failure with a non-zero exit status, all diagnostics on
+`stderr`, and a final summary line. Call it **unpiped** so `$?` is `cx`'s own
+status — `cx build x.cx -o x.c | head; echo $?` reports `head`'s status, not the
+build's:
+
+```sh
+cx build src/counter.cx -o build/counter.c || exit 1
+cx build src/counter.cx -o build/counter.c; echo "rc=$?"   # 0 on success
+```
+
+On failure the output file is not written, and a stale `build/counter.c` from an
+earlier run is removed, so its existence always means the last build succeeded.
+The last line on `stderr` is:
+
+```
+cx: 2 error(s) — no output written
+```
+
+A harness that captures only `stdout` therefore sees an empty string on failure:
+read `stderr`, or rely on the status.
+
 To inspect a parse or an expansion during integration:
 
 ```sh

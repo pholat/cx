@@ -1,0 +1,2 @@
+tests/golden/import_diagnostic/broken.fail.hx:6:22: error: syntax error, unexpected ';', expecting IDENT or TYPE_NAME or '*' or '('
+cx: 1 error(s) — no output written

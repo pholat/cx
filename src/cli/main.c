@@ -415,6 +415,26 @@ static int run_expand(const char *in) {
     return rc;
 }
 
+/* Drop the `-o` artefact of a failed build: a partial write (or a stale file
+ * from an earlier run) would be indistinguishable from a fresh one. Only a
+ * regular file is removed, so `-o /dev/null` and friends survive. */
+static void discard_output(const char *out) {
+    struct stat st;
+    if (out && stat(out, &st) == 0 && S_ISREG(st.st_mode)) remove(out);
+}
+
+/* A failed build must be unmistakable in a pipeline: diagnostics already went to
+ * stderr, so the last thing written is a single summary line, and no `-o`
+ * artefact is left behind. */
+static void report_build_failure(const CxDiagList *diags, const char *out) {
+    int errors = cx_diaglist_count_errors(diags);
+    discard_output(out);
+    if (errors > 0)
+        fprintf(stderr, "cx: %d error(s) — no output written\n", errors);
+    else
+        fprintf(stderr, "cx: build failed — no output written\n");
+}
+
 static int run_transpile(const char *in, const char *out, int dump) {
     int header = has_ext(in, ".hx");
     size_t len = 0;
@@ -474,6 +494,7 @@ static int run_transpile(const char *in, const char *out, int dump) {
     }
 
     cx_diaglist_print(&diags, stderr);
+    if (rc != 0 && !dump) report_build_failure(&diags, out);
     cx_diaglist_free(&diags);
     cx_arena_free(arena);
     free(src);

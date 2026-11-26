@@ -45,13 +45,17 @@ typedef struct CxParseCtx {
     int         macro_col;
     CxTypeSet   types;     /* known type names for the lexer */
     CxVec       imports;   /* imported TU roots (declarations to merge) */
-    const char **active;   /* import paths currently in progress (cycle guard) */
-    int         active_len;
-    int         active_cap;
+    const char **imported; /* resolved import paths already parsed (once each,
+                            * by path: diamond imports and cycles) */
+    int         imported_len;
+    int         imported_cap;
 } CxParseCtx;
 
 /* Parse `path` (relative to the current file) and record it as an import. Called
- * from the grammar when an `import "…";` is reduced. */
+ * from the grammar when an `import "…";` is reduced. Each resolved path is
+ * parsed at most once per top-level parse, so a module reached through two
+ * sibling imports (a diamond) is merged once rather than re-parsed. Diagnostics
+ * raised while parsing the import are attributed to the imported file. */
 void cx_import(CxParseCtx *ctx, const char *path);
 
 /* Parse `len` bytes of `src` into a fresh AST. Syntax errors are reported via

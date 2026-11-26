@@ -1,0 +1,4 @@
+/* The fault is in broken.fail.hx, line 6 — a line this file does not have. */
+import "broken.fail.hx";
+
+int entry() { return 0; }

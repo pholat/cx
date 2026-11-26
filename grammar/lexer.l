@@ -332,8 +332,12 @@ void cx_import(CxParseCtx *ctx, const char *raw) {
             snprintf(resolved, sizeof resolved, "%s", path);
     }
 
-    for (int i = 0; i < ctx->active_len; i++)
-        if (strcmp(ctx->active[i], resolved) == 0) return; /* cycle */
+    /* Each resolved path is parsed once per top-level parse. A repeat means a
+     * diamond (two sibling modules sharing a third) or a cycle: both are no-ops.
+     * Re-parsing would fail, because the module's own `typedef`s lex as
+     * TYPE_NAME the second time. */
+    for (int i = 0; i < ctx->imported_len; i++)
+        if (strcmp(ctx->imported[i], resolved) == 0) return;
 
     FILE *f = fopen(resolved, "rb");
     if (!f) {
@@ -350,29 +354,39 @@ void cx_import(CxParseCtx *ctx, const char *raw) {
     fclose(f);
     src[got] = '\0';
 
-    if (ctx->active_len == ctx->active_cap) {
-        int cap = ctx->active_cap ? ctx->active_cap * 2 : 8;
+    /* Mark the path before parsing, so a cycle back into it is a no-op too. */
+    if (ctx->imported_len == ctx->imported_cap) {
+        int cap = ctx->imported_cap ? ctx->imported_cap * 2 : 8;
         const char **a =
-            (const char **)realloc(ctx->active, sizeof(char *) * (size_t)cap);
-        if (a) { ctx->active = a; ctx->active_cap = cap; }
+            (const char **)realloc(ctx->imported, sizeof(char *) * (size_t)cap);
+        if (a) { ctx->imported = a; ctx->imported_cap = cap; }
     }
-    if (ctx->active_len < ctx->active_cap)
-        ctx->active[ctx->active_len++] = cx_arena_strdup(ctx->arena, resolved);
+    if (ctx->imported_len < ctx->imported_cap)
+        ctx->imported[ctx->imported_len++] = cx_arena_strdup(ctx->arena, resolved);
+
+    char *import_file =
+        base_is_uri ? cx_arena_printf(ctx->arena, "file://%s", resolved)
+                    : cx_arena_strdup(ctx->arena, resolved);
+
+    /* Diagnostics raised in the imported file are attributed to that file, not
+     * to the importer (the span's line/column are the imported file's). */
+    CxDiagList *diags = ctx->diags;
+    const char *saved_diag_file = diags ? diags->filename : NULL;
+    if (diags) diags->filename = import_file;
 
     char *expanded =
-        cx_macro_expand(ctx->arena, src, got, resolved, ctx->diags, NULL);
+        cx_macro_expand(ctx->arena, src, got, import_file ? import_file : resolved,
+                        ctx->diags, NULL);
     CxNode *imported = parse_source(ctx, expanded ? expanded : src,
                                     expanded ? strlen(expanded) : got,
                                     resolved, 1);
     free(src);
 
-    if (ctx->active_len > 0) ctx->active_len--;
+    if (diags) diags->filename = saved_diag_file;
 
     if (imported) {
         imported->name = cx_arena_strdup(ctx->arena, path);
-        imported->file = base_is_uri
-                             ? cx_arena_printf(ctx->arena, "file://%s", resolved)
-                             : cx_arena_strdup(ctx->arena, resolved);
+        imported->file = import_file;
         cx_vec_push(ctx->arena, &ctx->imports, imported);
     }
 }
@@ -415,6 +429,6 @@ CxNode *cx_parse(CxArena *arena, const char *src, size_t len,
     cx_buf_free(&ctx.attr_body);
     cx_buf_free(&ctx.macro_args);
     cx_typeset_free(&ctx.types);
-    free(ctx.active);
+    free(ctx.imported);
     return root;
 }

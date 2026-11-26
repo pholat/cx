@@ -1,5 +1,7 @@
 #include "cx/cx.h"
 
+#include <string.h>
+
 #include "../json.h"
 #include "../lsp_internal.h"
 
@@ -31,8 +33,14 @@ int cx_lsp_diagnostics_notification(CxBuf *out, const char *uri,
     cx_json_write_string(out, uri ? uri : "");
     cx_buf_puts(out, ",\"diagnostics\":[");
 
+    int count = 0;
     for (int i = 0; i < diags.len; i++) {
         const CxDiagnostic *d = &diags.items[i];
+
+        /* A diagnostic raised while parsing an import belongs to that file (its
+         * span is the imported file's). Publishing it here would put a foreign
+         * line/column under this document's URI. */
+        if (d->file && uri && strcmp(d->file, uri) != 0) continue;
 
         /* CxSpan is 1-based inclusive; LSP ranges are 0-based, end-exclusive. */
         int sl = d->span.first_line > 0 ? d->span.first_line - 1 : 0;
@@ -41,7 +49,7 @@ int cx_lsp_diagnostics_notification(CxBuf *out, const char *uri,
         int ec = d->span.last_column > 0 ? d->span.last_column : sc + 1;
         if (el == sl && ec <= sc) ec = sc + 1;
 
-        if (i) cx_buf_putc(out, ',');
+        if (count++) cx_buf_putc(out, ',');
         cx_buf_printf(out,
                       "{\"range\":{\"start\":{\"line\":%d,\"character\":%d},"
                       "\"end\":{\"line\":%d,\"character\":%d}},"
@@ -53,7 +61,6 @@ int cx_lsp_diagnostics_notification(CxBuf *out, const char *uri,
 
     cx_buf_puts(out, "]}}");
 
-    int count = diags.len;
     cx_diaglist_free(&diags);
     cx_arena_free(arena);
     return count;

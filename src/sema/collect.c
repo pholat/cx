@@ -14,6 +14,7 @@
 #include <string.h>
 
 void table_push(CxSymbolTable *t, CxSymbol *s) {
+    if (!t || !s) return;
     if (t->len == t->cap) {
         int cap = t->cap ? t->cap * 2 : 16;
         CxSymbol **items =
@@ -30,23 +31,37 @@ static char *join_ns(CxArena *a, const char *ns, const char *name) {
     return cx_arena_printf(a, "%s::%s", ns, name);
 }
 
-CxSymbol *symbol_new(CxArena *a, CxNode *n, const char *ns,
-                     CxNodeKind kind, const char *file) {
+/* A symbol for `decl` registered under `name`. The name is passed explicitly
+ * because a variable declaration's name lives on its declarator children
+ * (`int x, y;` is one CX_NODE_VAR_DECL with one child per declarator), not on
+ * the declaration node itself. Returns NULL when there is no name to key the
+ * symbol by — callers must not dereference the name of an unnamed node. */
+static CxSymbol *symbol_new_named(CxArena *a, CxNode *decl, const char *name,
+                                  const char *type, CxSpan span,
+                                  const char *ns, CxNodeKind kind,
+                                  const char *file) {
+    if (!a || !name) return NULL;
     CxSymbol *s = (CxSymbol *)cx_arena_alloc(a, sizeof(CxSymbol));
     if (!s) return NULL;
-    s->name = n->name;
+    s->name = cx_arena_strdup(a, name);
     s->ns = (ns && *ns) ? cx_arena_strdup(a, ns) : NULL;
-    s->qualified = join_ns(a, ns, n->name);
-    s->type = n->type;
+    s->qualified = join_ns(a, ns, name);
+    s->type = (char *)type;
     s->kind = kind;
-    s->span = n->span;
+    s->span = span;
     s->file = file;
-    s->decl = n;
+    s->decl = decl;
     s->dtor = NULL;
     s->ctor = NULL;
     s->export_name = NULL;
     s->cleanup_fn = NULL;
     return s;
+}
+
+CxSymbol *symbol_new(CxArena *a, CxNode *n, const char *ns,
+                     CxNodeKind kind, const char *file) {
+    if (!n) return NULL;
+    return symbol_new_named(a, n, n->name, n->type, n->span, ns, kind, file);
 }
 
 /* The first attribute named `name` on `n`, or NULL. */
@@ -147,11 +162,17 @@ static void walk(BuildCtx *c, CxNode *n, const char *ns, const char *file) {
         break;
     }
 
-    case CX_NODE_VAR_DECL: {
-        CxSymbol *s = symbol_new(c->arena, n, ns, CX_NODE_VAR_DECL, file);
-        table_push(c->table, s);
+    case CX_NODE_VAR_DECL:
+        /* File-scope declaration (`int x = 1;`, `int *p;`, `int a, b = 2;`).
+         * The declaration node carries the type; each declarator child carries
+         * a name and its initializer, so there is one symbol per child. */
+        for (int i = 0; i < n->children.len; i++) {
+            CxNode *d = n->children.items[i];
+            table_push(c->table,
+                       symbol_new_named(c->arena, d, d->name, n->type, d->span,
+                                        ns, CX_NODE_VAR_DECL, file));
+        }
         break;
-    }
 
     default:
         /* Feature syntaxes (enums, `sm`, …) add their own symbols through their

@@ -1,0 +1,17 @@
+/* Diamond imports.
+ *
+ * Regression: two sibling headers importing a common third made the importing
+ * source fail with a syntax error blamed on a line of the importing file.
+ * Reaching a module a second time (through another sibling, or through a cycle)
+ * must be a no-op: the module is parsed once per top-level parse, keyed by its
+ * resolved path. */
+#include <stdint.h>
+import "base.hx";
+import "c1.hx";
+import "c2.hx";
+
+u32 diamond_total() {
+    u32 total = 0;
+    total = total + c1_value() + c2_value();
+    return total + base_value();
+}

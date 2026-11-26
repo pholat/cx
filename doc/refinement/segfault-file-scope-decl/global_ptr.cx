@@ -1,8 +1,0 @@
-import "probe.hx";
-
-uint8_t *s_rx = 0;
-
-int entry() {
-    s_rx[0] = 2;
-    return 0;
-}

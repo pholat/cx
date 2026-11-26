@@ -120,7 +120,8 @@ cx/
 │   ├── run.sh                  # transpile + compile (save/compare outputs)
 │   ├── run_one.sh              # single-file inner loop
 │   ├── reference-output/       # saved cx outputs for `run.sh compare`
-│   ├── golden/                 # *.cx, *.hx, *.fail.cx, std_*.hx modules
+│   ├── golden/                 # *.cx, *.hx, *.fail.cx, std_*.hx; a
+│   │                           # `<case>/` dir is one multi-file case
 │   ├── example/                # standalone runnable app
 │   ├── example_coro/           # runnable coroutine app (`#[coro]` / `await`)
 │   ├── example_sm/             # runnable `sm` app
@@ -156,11 +157,21 @@ grammar, and uses `-MMD -MP` so editing `include/cx/*.h` triggers rebuilds.
 
 `tests/run.sh`:
 
-1. transpiles every `tests/golden/*.hx` and `-fsyntax-only`-checks the header;
-2. transpiles every `tests/golden/*.cx` (except `*.fail.cx`);
-3. runs the negative `*.fail.cx` files and requires `cx build` to fail with a
-   conformance diagnostic;
-4. compiles every generated `.c` with `-I submodules/klib`.
+1. transpiles every golden `.hx` and `-fsyntax-only`-checks the header;
+2. transpiles every golden `.cx` (except `*.fail.cx`);
+3. runs the negative `*.fail.cx` files: `cx build` must exit non-zero, keep
+   `stdout` empty, and end its `stderr` with the failure summary; a sibling
+   `*.fail.err` is the expected `stderr` byte-for-byte, otherwise a conformance
+   diagnostic is required;
+4. checks the `cx build` failure contract (a failed build writes no `-o` and
+   removes a stale one);
+5. compiles every generated `.c` with `-I submodules/klib`.
+
+A **directory** under `tests/golden/` (other than `std/`) is one multi-file
+case: every header in it is built (then syntax-checked with that directory on
+the include path), then every source, e.g. `tests/golden/import_diamond/`.
+Inputs named `*.fail.<ext>` are negative tests and are skipped by the regular
+passes.
 
 Two extra modes snapshot `cx`'s output byte-for-byte (used to prove a refactor
 is output-identical):
@@ -174,21 +185,29 @@ is output-identical):
   hand: `./cx build tests/golden/hello.cx | diff tests/reference-output/hello.c -`.
 
 `tests/run_one.sh <file.cx|file.hx>` is the sub-second inner loop: it transpiles
-one input (generating the sibling headers first so imports resolve) and compiles
-it; `--c` / `--dump` / `--expand` print the generated C, the AST or the expanded
-source instead.
+one input (generating every golden header first, case directories mirrored into
+the scratch dir, so imports resolve) and compiles it; `--c` / `--dump` /
+`--expand` print the generated C, the AST or the expanded source instead.
 
 ### CLI
 
 | Command | Effect |
 | :-- | :-- |
-| `cx build <file.cx\|file.hx> [-o <out>] [-g]` | transpile to C (stdout without `-o`); `-g` adds a `#line` before every statement |
+| `cx build <file.cx\|file.hx> [-o <out>] [-g]` | transpile to C (stdout without `-o`); `-g` adds a `#line` before every statement. On failure: diagnostics on `stderr`, then `cx: N error(s) — no output written`, and the `-o` file is not written (a stale one is removed) |
 | `cx expand <file.cx>` | print the source after `macro_rules!` expansion |
 | `cx dump <file.cx>` | print the AST |
 | `cx compdb <dir\|file.c>... [--include DIR]... [--cc CC] [--std STD]` | write a `compile_commands.json` for the given generated `*.c` files (dirs are scanned) |
 | `cx new-feature <name>` | scaffold `src/features/<name>/` (a feature module) |
 | `cx lsp` | run the language server on stdio |
 | `cx --version` | print version |
+
+A failed `cx build` is unmistakable in a pipeline: `stdout` stays empty (all
+diagnostics go to `stderr`), the last line is `cx: N error(s) — no output
+written` (or `cx: build failed — no output written` when there are no
+diagnostics, e.g. an unwritable `-o`), and the `-o` file is removed — including
+a stale one from an earlier run, so its existence always means the last build
+succeeded. `tests/run.sh`'s `cli failure contract` step pins the behaviour;
+[`integration.md`](./integration.md) §4 shows the invocation to copy.
 
 `cx compdb` exists so clangd resolves the transpiled output. It takes generated
 `*.c` files and/or directories (scanned recursively) — an empty result means the
@@ -386,6 +405,21 @@ Negative tests: `tests/golden/macro_requires_fail.fail.cx` (struct),
 `primitive_requires_fail.fail.cx` (primitive); positive:
 `tests/golden/primitive_requires.cx`.
 
+`collect.c` registers a **file-scope variable** (`int x = 1;`, `int *p;`,
+`int a, b = 2;`) as one symbol per declarator: the declaration node carries the
+type, each declarator child its name, span and initializer. `symbol_new_named`
+takes the name explicitly for exactly this reason (and `table_push` ignores a
+NULL symbol), so an unnamed node can no longer reach `cx_arena_strdup(NULL)` —
+the segfault the 2026-11-26 golden `global_var.cx` pins. Globals are emitted in
+phase 4 under their **bare** name, even inside a namespace (roadmap item).
+
+Every diagnostic carries the **file its span lives in** (`CxDiagnostic.file`,
+defaulting to `CxDiagList.filename`). A nested import parse switches the list's
+filename to the imported file for its duration, so a syntax error in an imported
+`.hx` is reported against that header — file, line, column and the quoted token
+all belong to the same file. The LSP publishes only the diagnostics whose file
+is the requested document.
+
 The LSP diagnostics path runs `cx_parse` **and** `cx_sema_build`, so editor
 diagnostics match the transpiler. `CxSpan` is 1-based inclusive; the LSP
 converts to 0-based, end-exclusive ranges.
@@ -481,11 +515,16 @@ Read this before changing the grammar/lexer.
   [`generics.md`](./generics.md).
 - **Imports** (`import "mod.hx";`) use a nested `parse_source` that shares the
   same `CxParseCtx` but saves/restores the per-parse fields. Paths resolve
-  relative to the importing file; cycles are skipped via `ctx->active`.
-  Diagnostics raised while parsing an import are attributed to the importing
-  file. The macro pass separately collects `macro_rules!` definitions from
-  imported files (recursively, cycle-bounded). A `.cx` is *paired* with a
-  sibling `.hx` of the same basename (detected in the CLI, not the parser).
+  relative to the importing file. `ctx->imported` holds the **resolved** paths
+  already parsed (marked before the nested parse), so a diamond — two siblings
+  importing a common third — and a cycle are both no-ops: re-parsing a module
+  would fail, because its own `typedef` names are in the type set by then and
+  lex as `TYPE_NAME`. Diagnostics raised while parsing an import are attributed
+  to the imported file (`CxDiagList.filename` is switched around the nested
+  parse), not to the importer. The macro pass separately collects
+  `macro_rules!` definitions from imported files (recursively, cycle-bounded).
+  A `.cx` is *paired* with a sibling `.hx` of the same basename (detected in the
+  CLI, not the parser).
 - **Paired `.hx`/`.cx` out-of-line bodies.** The header declares the API and the
   `.cx` provides the bodies. A destructor may be written body-less
   (`~Counter();`); the header emits only its prototype, and the `.cx` defines it

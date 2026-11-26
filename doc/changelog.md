@@ -1064,3 +1064,51 @@ A hierarchical machine ran a guarded transition **and** its same-event fallback;
 * **Docs.** `technical.md` §5 (the short-circuit rule + the `[any]` sibling
   guard); `doc/sm_hsm_sequence_bug.md` marked fixed with the resolution;
   `roadmap.md` gains the global-declaration crash; `tests/example_sm_parallel/README.md`.
+
+
+### Session 2026-11-26 (four refinement bugs: globals, diamonds, diagnostics, exit status)
+
+The four bugs distilled in `doc/refinement/` from the `stm32h533-cx` session.
+Their refinement directories are deleted; each bug is now a golden test.
+
+* **File-scope declarations no longer crash `cx build`.** `collect.c`'s
+  `CX_NODE_VAR_DECL` case read `n->name`, which is NULL for a declaration (the
+  name lives on its declarator children), and `cx_arena_strdup(NULL)` faulted —
+  so `int x = 1;`, `int *p;` and `T *p = storage;` exited 139 with no output.
+  `symbol_new_named` now takes the name explicitly and the case registers **one
+  symbol per declarator** (`int a, b = 2;` → two), with `table_push` ignoring a
+  NULL symbol. Emitted C is unchanged in shape: the declaration goes out in the
+  globals pass. A namespaced global still keeps its bare C name (mangling it
+  needs identifier→global resolution in sema — logged in `roadmap.md`).
+  Golden: `tests/golden/global_var.cx`, `tests/golden/global_ns.cx`.
+* **Diamond imports.** `cx_import` now keys the parse by **resolved path**
+  (`CxParseCtx.imported`, replacing the cycle-only `active` list): a module
+  reached twice — two siblings importing a common third, or a cycle — is a
+  no-op instead of a re-parse that failed because the module's own `typedef`
+  names had since entered the type set and lexed as `TYPE_NAME`. Golden:
+  `tests/golden/import_diamond/` (base + two siblings + a header importing both).
+* **Diagnostics name the right file, line and token.** A diagnostic carries the
+  file its span lives in (`CxDiagnostic.file`), and a nested import parse
+  switches `CxDiagList.filename` to the imported file for its duration. An
+  error inside a `.hx` now reads `<header>:6:22` instead of
+  `<importer>:6:22` — a line the importer may not even have. `cx lsp` publishes
+  only diagnostics whose file is the requested document. Golden:
+  `tests/golden/import_diagnostic/` (a `.fail.cx` plus its expected `stderr`)
+  and `tests/golden/multiline_expr.cx` (the multi-line `|` shape the session
+  wrongly blamed parses fine).
+* **A failed build cannot be mistaken for a success.** `cx build` keeps
+  diagnostics on `stderr`, writes nothing to `stdout`, ends `stderr` with
+  `cx: N error(s) — no output written` (or `cx: build failed — …`), and removes
+  the `-o` path — including a stale one — so its existence always means the last
+  build succeeded. Pinned by the `cli failure contract` step in `tests/run.sh`.
+* **Tests.** `tests/run.sh` gained multi-file case directories under
+  `tests/golden/` (`<case>/`: headers built, syntax-checked, then sources),
+  `*.fail.hx` / `*.fail.cx` negative inputs with an optional `*.fail.err`
+  expected-`stderr` golden, and the exit-status/stdout/stale-`-o` checks.
+  Reference catalog regenerated (`run.sh save`) and `compare` green.
+* **Docs.** `technical.md` §2–§3, §6, §7 (imports keyed by path, diagnostic
+  attribution, the failure contract); `language.md` §4 (file-scope
+  declarations), §12 (one parse per resolved path, diagnostics), §14;
+  `integration.md` §4 (unpiped invocation, the summary line);
+  `roadmap.md` (four bug items removed, the namespaced-global gap added);
+  `doc/refinement/` (four directories deleted, README table updated).
