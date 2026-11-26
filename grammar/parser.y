@@ -68,7 +68,7 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
     struct { char *name; char *args; } macro; /* `name!( … )` invocation */
 }
 
-%token <str> IDENT INT_LITERAL STRING_LITERAL TYPE_NAME
+%token <str> IDENT INT_LITERAL FLOAT_LITERAL STRING_LITERAL TYPE_NAME
 %token <str> RAW
 %token <macro> MACRO
 %token <macro> ATTRIBUTE
@@ -80,10 +80,9 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %token YIELD AWAIT TERMINATE
 %token EQ NE LE GE ANDAND OROR FATARROW
 %token INC DEC PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ SHL SHR
-/* A bitwise/shift compound assignment (`|=` and friends): the lexer recognises
- * it only to reject it with a feature-id diagnostic (`cx features --json`), so
- * there is exactly one token. `grammar/lexer.l` carries the text in `str`. */
-%token <str> UNSUPASSIGN
+/* The bitwise/shift compound assignments. The lexer keeps the operator spelling
+ * in `str`, so the assignment node carries exactly what was written. */
+%token <str> OREQ ANDEQ XOREQ SHLEQ SHREQ
 
 %type <node> translation_unit external_decl namespace_decl struct_decl
 %type <node> destructor_decl constructor_decl function_decl var_decl block stmt
@@ -99,7 +98,7 @@ void yyerror(YYLTYPE *locp, CxParseCtx *ctx, void *scanner, const char *msg);
 %type <vec>  impl_param_list attributes unpack_names
 %type <vec>  enum_members enum_member_list
 
-%right '=' PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ UNSUPASSIGN
+%right '=' PLUSEQ MINUSEQ STAREQ SLASHEQ PERCENTEQ OREQ ANDEQ XOREQ SHLEQ SHREQ
 %right '?'
 %left  OROR
 %left  ANDAND
@@ -332,7 +331,8 @@ typedef_decl:
         { cx_typeset_add(&ctx->types, $3->name); } /* alias is a type henceforth */
       ';'
         { $$ = MK(CX_NODE_TYPEDEF, (@$)); $$->type = $2; $$->name = $3->name;
-          $$->is_funcptr = $3->is_funcptr; $$->params = $3->params; }
+          $$->is_funcptr = $3->is_funcptr; $$->params = $3->params;
+          $$->dims = $3->dims; }
     ;
 
 namespace_decl:
@@ -412,13 +412,22 @@ param_list:
 param:
       type declarator
         { $$ = MK(CX_NODE_PARAM, (@$)); $$->type = $1; $$->name = $2->name;
-          $$->is_funcptr = $2->is_funcptr; $$->params = $2->params; }
+          $$->is_funcptr = $2->is_funcptr; $$->params = $2->params;
+          $$->dims = $2->dims; }
     ;
 
-/* A declarator is a plain name or a function-pointer form `(*name)(params)`. */
+/* A declarator is a plain name, an array form `name[N]` / `name[]` (repeatable:
+ * `m[2][3]`), or a function-pointer form `(*name)(params)`. Array dimensions
+ * are ordinary expressions, kept in `dims` in declarator order; an empty `[]`
+ * is a CX_NODE_EMPTY dimension, emitted as `[]`. */
 declarator:
       IDENT
         { $$ = MK(CX_NODE_EMPTY, (@$)); $$->name = $1; }
+    | declarator '[' expr ']'
+        { $$ = $1; cx_vec_push(ctx->arena, &$$->dims, $3); SETSPAN($$, (@$)); }
+    | declarator '[' ']'
+        { $$ = $1; cx_vec_push(ctx->arena, &$$->dims, MK(CX_NODE_EMPTY, (@2)));
+          SETSPAN($$, (@$)); }
     | '(' '*' IDENT ')' '(' fp_param_list ')'
         { $$ = MK(CX_NODE_EMPTY, (@$)); $$->name = $3;
           $$->is_funcptr = 1; $$->params = $6; }
@@ -449,20 +458,14 @@ type:
      * enums: `Machine::State` / `Machine::Event`); lowers to `Type__sub`. */
     | TYPE_NAME SCOPE IDENT
         { $$ = cx_arena_printf(ctx->arena, "%s__%s", $1, $3); }
-    /* `struct T x` — the C spelling of a type. It is not Cx (a type is a single
-     * name), so this is recognised only to name the feature and keep the rest of
-     * the declaration parsing; the spelling is preserved in the type text. */
-    /* UNSUPPORTED declarations.struct_type_spelling */
+    /* `struct T x` — the C spelling of a struct declaration. Cx prefers the
+     * bare `T x`, but the C form is accepted and preserved: codegen keeps the
+     * `struct` keyword (so a struct that comes from an `#include`d header still
+     * names its tag) and mangles the tag when `T` is a Cx struct. */
     | STRUCT IDENT
-        { cx_caps_diag(ctx->diags, SPAN(@$),
-                       "declarations.struct_type_spelling",
-                       "the 'struct T x' spelling");
-          $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
+        { $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
     | STRUCT TYPE_NAME
-        { cx_caps_diag(ctx->diags, SPAN(@$),
-                       "declarations.struct_type_spelling",
-                       "the 'struct T x' spelling");
-          $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
+        { $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
     ;
 
 /* A cast/`sizeof` type. Deliberately *excludes* the qualified `Type::sub` form
@@ -474,6 +477,10 @@ cast_type:
     | AUTO         { $$ = "auto"; }
     | cast_type '*'     { $$ = cx_arena_printf(ctx->arena, "%s *", $1); }
     | cast_type TYPE_NAME { $$ = cx_arena_printf(ctx->arena, "%s %s", $1, $2); }
+    /* The C `struct T` spelling, like `type` above: `(struct T *)p`,
+     * `sizeof(struct T)`. */
+    | STRUCT IDENT  { $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
+    | STRUCT TYPE_NAME { $$ = cx_arena_printf(ctx->arena, "struct %s", $2); }
     ;
 
 var_decl:
@@ -505,18 +512,6 @@ one_decl:
         { $$ = $1; CxNode *call = MK(CX_NODE_EXPR_CALL, (@$));
           call->name = $3; call->children = $5; $$->init = call;
           SETSPAN($$, (@$)); }
-    /* An array declarator — `T x[N]` / `T x[]`. Cx has no array types, so this
-     * is recognised only to name the feature; the declarator is kept (without
-     * its size) so the declaration parses to a single diagnostic. */
-    /* UNSUPPORTED declarations.array_type */
-    | declarator '[' expr ']'
-        { cx_caps_diag(ctx->diags, SPAN(@$), "declarations.array_type",
-                       "an array declarator");
-          $$ = $1; SETSPAN($$, (@$)); }
-    | declarator '[' ']'
-        { cx_caps_diag(ctx->diags, SPAN(@$), "declarations.array_type",
-                       "an array declarator");
-          $$ = $1; SETSPAN($$, (@$)); }
     ;
 
 block:
@@ -624,6 +619,8 @@ expr:
         { $$ = MK(CX_NODE_EXPR_IDENT, (@$)); $$->name = "self"; }
     | INT_LITERAL
         { $$ = MK(CX_NODE_EXPR_INT, (@$)); $$->name = $1; }
+    | FLOAT_LITERAL
+        { $$ = MK(CX_NODE_EXPR_FLOAT, (@$)); $$->name = $1; }
     | STRING_LITERAL
         { $$ = MK(CX_NODE_EXPR_STRING, (@$)); $$->name = $1; }
     | IDENT '(' arg_list ')'
@@ -750,12 +747,18 @@ expr:
         { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = "/="; $$->lhs = $1; $$->rhs = $3; }
     | expr PERCENTEQ expr
         { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = "%="; $$->lhs = $1; $$->rhs = $3; }
-    /* `x |= y` and the rest of the bitwise/shift compound family: recognised
-     * only to name the feature (`expressions.bitwise_compound_assign`), keeping
-     * the operator so `cx dump` shows what was written. Like every other binary
-     * operator, this adds the two usual postfix conflicts (`expr • '['`,
-     * `expr • ARROW`), which resolve in favour of the longer match as in C. */
-    | expr UNSUPASSIGN expr
+    /* The bitwise/shift compound family. Like every other binary operator, each
+     * adds the two usual postfix conflicts (`expr • '['`, `expr • ARROW`),
+     * which resolve in favour of the longer match as in C. */
+    | expr OREQ expr
+        { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
+    | expr ANDEQ expr
+        { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
+    | expr XOREQ expr
+        { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
+    | expr SHLEQ expr
+        { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
+    | expr SHREQ expr
         { $$ = MK(CX_NODE_EXPR_ASSIGN, (@$)); $$->name = $2; $$->lhs = $1; $$->rhs = $3; }
     ;
 

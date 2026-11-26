@@ -262,8 +262,10 @@ CxSymbol *cx_sema_find_symbol(const CxSymbolTable *t, const char *name) {
     return NULL;
 }
 
-/* Strip trailing pointer/array decorations from a type so "File *" -> "File". */
+/* Strip trailing pointer/array decorations from a type so "File *" -> "File",
+ * and the `struct` keyword of the C spelling so "struct File" -> "File". */
 void type_base(const char *type, char *buf, size_t n) {
+    if (strncmp(type, "struct ", 7) == 0) type += 7;
     size_t i = 0;
     while (type[i] && type[i] != ' ' && type[i] != '*' && type[i] != '[' &&
            i + 1 < n) {

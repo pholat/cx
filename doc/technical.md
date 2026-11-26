@@ -34,7 +34,11 @@ Output relies on `__attribute__((cleanup(fn)))` (GCC/Clang).
 
 ### Implemented surface
 
-Implemented: **C interop** (`raw { … }`, `#include`, `NAME!(…)` passthrough),
+Implemented: **C interop** (`raw { … }`, `#include`, `NAME!(…)` passthrough,
+the plain C spellings — hex / integer-suffix / character / floating-point
+literals, array declarators `T x[N]` / `T x[]` (parameters, fields, typedefs,
+multiple dimensions), the `struct T x` form — and the full compound-assignment
+family `+= -= *= /= %= |= &= ^= <<= >>=`),
 **static traits** (`trait`/`implements`), **attributes** (`#[…]`),
 **`macro_rules!`** (item/statement/expression position, repetitions incl.
 **nested**, `##`, `requires`, `$x:method`, `$x:block` / `$x:item`, imports),

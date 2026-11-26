@@ -2,11 +2,14 @@
 
 > **Status.** Most of the original "wrap klib directly" checklist is implemented:
 > `#include` / `#define` passthrough, pointers/`void *`, `typedef`, `const`,
-> function pointers, multiple declarators, `sizeof`, the operators of
-> [`language.md`](./language.md) §5 (arithmetic, comparison, logical, bitwise,
-> shift, `++`/`--`, `=` and `+= -= *= /= %=`), control flow (`if`/`else`, loops,
-> `switch`, `goto`), `raw { … }`, `NAME!( … )` C-macro passthrough, static
-> traits, attributes, and
+> function pointers, multiple declarators, `sizeof`, array declarators
+> (`T x[N]`, `T x[]`, multiple dimensions, array parameters/fields/typedefs),
+> the `struct T x` spelling, the operators of [`language.md`](./language.md) §5
+> (arithmetic, comparison, logical, bitwise, shift, `++`/`--`, `=` and the whole
+> compound family `+= -= *= /= %= |= &= ^= <<= >>=`), the literal spellings
+> (decimal/octal/hex/suffixed integers, character literals, floats), control flow
+> (`if`/`else`, loops, `switch`, `goto`), `raw { … }`, `NAME!( … )` C-macro
+> passthrough, static traits, attributes, and
 > `macro_rules!` (including macro definitions crossing `import`).
 >
 > The klib container layer is built with `macro_rules!` and ships as the
@@ -24,10 +27,9 @@
 | :-- | :-- |
 | **C macros cannot name a mangled Cx struct type** | klib instantiations such as `klist_t(IntList)` / `khash_t(IntMap)` cannot take a Cx struct; containers therefore store `void *` and use per-instantiation C helpers. Element/value types stay primitive or `void *`. |
 | **No `static` / `extern` / `inline` storage-class keywords** | `#[inline]` covers inlining; `static` helpers and `extern` declarations in hand-written-C style need `raw { … }` or generated linkage. |
-| **No array types / array parameters** | `T x[N]`, `T x[]` and array parameters cannot be declared; use pointers in Cx and arrays in `raw` blocks. |
 | **No comma operator** | Some C macro expansions and dense expressions cannot be written directly. |
 | **No declaration-in-`for`-init** | `for (int i = 0; …)` must be rewritten as a declaration before the loop. |
-| **No `\|=` `&=` `^=` `<<=` `>>=`** | The compound-assignment family stops at `+= -= *= /= %=`; C that ORs a register into a flag (`RCC->CR \|= …`) has to be spelled `x = x \| y` or moved into `raw`. |
+| **No array teardown** | An array of a destructible struct (or of a trait-implementing struct) is declared fine, but RAII is per variable, so no destructor loop / vtable install is generated. Use an array of pointers and free explicitly. |
 | **No Cx stringizing (`#`) in `macro_rules!`** | `##` concatenation exists; `#` stringizing does not. Use a C macro through `NAME!( … )` when needed. |
 
 The construct-level negative list — every C spelling the front end rejects, the

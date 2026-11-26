@@ -1,0 +1,123 @@
+/* The plain C spellings Cx now accepts:
+ *
+ *   - hex (`0xFFu`), suffixed integer (`1000L`), character (`'A'`) and
+ *     floating-point (`3.5`, `0.5f`, `1.5e2`) literals — each reaches the
+ *     generated C verbatim, and a float literal types `auto` as `double`;
+ *   - the bitwise/shift compound assignments (`|= &= ^= <<= >>=`);
+ *   - array declarators: `T x[N]`, `T x[]` (string-initialised), array
+ *     parameters, array struct fields, array typedefs and multiple dimensions;
+ *   - the C `struct T x` spelling next to the Cx `T x` form.
+ */
+#include <stdio.h>
+
+struct Point {
+    int x;
+    int y;
+};
+
+struct Buf {
+    int n;
+
+    Buf(int start) {
+        n = start;
+    }
+
+    ~Buf() {
+        n = 0;
+    }
+};
+
+struct Line {
+    struct Point from; /* the C spelling works for a field too */
+    struct Point to;
+    int samples[4];    /* an array field */
+};
+
+typedef int Row[4];
+
+/* In a namespace the C spelling must still resolve to the mangled tag: the
+ * emitted C is `struct geo__Vec`, not `struct Vec`. (Cx has no spelling for a
+ * cross-namespace call, so `make` exists to pin the emitted shape.) */
+namespace geo {
+    struct Vec {
+        int x;
+    };
+
+    int make()
+    {
+        struct Vec v;
+        v.x = 7;
+        return v.x;
+    }
+}
+
+int sum(int values[], int n)
+{
+    int total = 0;
+    int i;
+    for (i = 0; i < n; i++) total += values[i];
+    return total;
+}
+
+int translate(struct Point p, int dx)
+{
+    p.x += dx;
+    return p.x + p.y;
+}
+
+int main()
+{
+    unsigned mask = 0xFFu;
+    long big = 1000L;
+    char letter = 'A';
+    char tab = '\t';
+    double ratio = 3.5;
+    float half = 0.5f;
+    auto inferred = 1.5e2;
+
+    int bits = 0;
+    bits |= mask;
+    bits &= 0x0Fu;
+    bits ^= 1;
+    bits <<= 1;
+    bits >>= 2;
+
+    int table[3];
+    table[0] = bits;
+    table[1] = (int)big;
+    table[2] = (int)inferred;
+
+    char name[] = "cx";
+    int grid[2][2];
+    grid[1][1] = sum(table, 3);
+
+    Row row;
+    row[0] = grid[1][1];
+
+    struct Point p;
+    p.x = 1;
+    p.y = 2;
+    struct Point *pp = &p;
+    struct Point *same = (struct Point *)&p;
+    int point_size = (int)sizeof(struct Point);
+
+    struct Line line;
+    line.from = p;
+    line.to.x = translate(p, 4);
+    line.to.y = same->y;
+    line.samples[0] = row[0];
+
+    /* An array of a destructible struct gets no `cleanup` attribute (there is no
+     * single object to tear down); it must still compile. */
+    struct Buf bufs[2];
+    bufs[0].n = sum(table, 3);
+
+    /* The C spelling still finds the constructor and the destructor. */
+    struct Buf constructed(4);
+
+    printf("%u %ld %c%d %g %g %g %.1f %s %d %d %d %d %d %d %d\n", mask, big, letter,
+           tab == '\t', ratio, (double)half, inferred, (double)half, name,
+           table[0], grid[1][1], line.to.x + line.to.y, bufs[0].n + line.samples[0],
+           pp->x, point_size, constructed.n);
+    return 0;
+}

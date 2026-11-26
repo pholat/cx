@@ -133,6 +133,7 @@ const char *cx_node_kind_name(CxNodeKind kind) {
     case CX_NODE_EXPR_STMT:        return "expr_stmt";
     case CX_NODE_EXPR_IDENT:       return "ident";
     case CX_NODE_EXPR_INT:         return "int";
+    case CX_NODE_EXPR_FLOAT:       return "float";
     case CX_NODE_EXPR_STRING:      return "string";
     case CX_NODE_EXPR_CALL:        return "call";
     case CX_NODE_EXPR_FIELD:       return "field";
@@ -200,6 +201,11 @@ void cx_node_dump(const CxNode *n, FILE *out, int depth) {
         dump_indent(out, depth + 1);
         fputs("param:\n", out);
         cx_node_dump(n->params.items[i], out, depth + 2);
+    }
+    for (int i = 0; i < n->dims.len; i++) {
+        dump_indent(out, depth + 1);
+        fprintf(out, "dim[%d]:\n", i);
+        cx_node_dump(n->dims.items[i], out, depth + 2);
     }
     if (n->init) {
         dump_indent(out, depth + 1);

@@ -14,14 +14,3 @@ and replaced by a golden test.
 | [`limits-undocumented/`](./limits-undocumented/) | limits are discovered black-box |
 | [`build-plumbing/`](./build-plumbing/) | refinement: transpile-step plumbing friction |
 | [`sm-entry-consumes-event/`](./sm-entry-consumes-event/) | `sm`: the entry pseudo-state swallows the first event |
-
-Resolved from this list (session 2026-11-26):
-
-| item | covered by |
-| :-- | :-- |
-| bug: file-scope declaration crashes `cx build` | `tests/golden/global_var.cx` |
-| bug: two headers importing a common third break the parse | `tests/golden/import_diamond/` |
-| bug: diagnostics name the wrong file, line or token | `tests/golden/import_diagnostic/`, `tests/golden/multiline_expr.cx` |
-| bug: success and failure look the same in a pipeline | the `cli failure contract` step in `tests/run.sh` |
-| tooling: `cx features --json` (+ `cx check`) | `src/caps/` (generated from the grammar), `tests/caps/check.sh` |
-

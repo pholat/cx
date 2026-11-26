@@ -305,12 +305,17 @@ workaround — is [`language.md`](./language.md) §14 and, machine-readably,
 `cx features --json`; what is *planned* is in [`roadmap.md`](./roadmap.md) and
 [`required-features.md`](./required-features.md). Integration-relevant ones:
 
-- **A few C spellings are rejected outright** — `struct T x;`, `T x[N]`,
-  `f(void)`, `0x…`, `4U`, `'c'`, `3.5`, `|=` and the rest of that assignment
-  family, `static`/`extern`/`inline`, and a type that comes only from an
-  `#include`d header. Both `cx build` and `cx check` fail on them; where the
-  parser recognises the form, the diagnostic names the feature id (so a build
-  log can be matched against `cx features --json`).
+- **A few C spellings are rejected outright** — `f(void)`,
+  `typedef struct { … } T;`, the comma operator, `for (int i = 0; …)`,
+  `static`/`extern`/`inline`, and a type that comes only from an
+  `#include`d header. Both `cx build` and `cx check` fail on them (today as a
+  plain syntax error, so match the message rather than a feature id).
+- **The C spellings that are accepted** — `struct T x;`, `T x[N]` / `T x[]`,
+  `0x…`, `4U`, `'c'`, `3.5`, and the full `|= &= ^= <<= >>=` family — transpile
+  as written; see [`language.md`](./language.md) §4/§5.
+- **An array of a destructible struct has no automatic teardown** (RAII runs on
+  a variable, not an array); an array of a trait-implementing struct gets no
+  vtable install.
 - **Structs require a trailing `;`** (`};`), exactly like C/C++.
 - **`.`/`->` method calls resolve local/parameter/global receivers**, including
   chained (`a.b().c()`) and computed (`make().m()`, `arr[i].m()`) ones; when the

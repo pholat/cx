@@ -10,7 +10,11 @@ static void emit_branch(Emit *e, CxNode *n);
 /* A constructor call is any call whose callee names a struct that has a ctor. */
 static int is_ctor_init(Emit *e, CxNode *init) {
     if (!init || init->kind != CX_NODE_EXPR_CALL || !init->name) return 0;
-    CxSymbol *st = cx_sema_find_struct(e->sema, init->name);
+    /* The callee name is the declared type's text, so `struct T v(args)` (the C
+     * spelling) names the struct `T`. */
+    const char *name = init->name;
+    if (strncmp(name, "struct ", 7) == 0) name += 7;
+    CxSymbol *st = cx_sema_find_struct(e->sema, name);
     return st && st->ctor != NULL;
 }
 
@@ -23,12 +27,15 @@ void emit_var_decl(Emit *e, CxNode *n, int is_local) {
     for (int k = 0; k < n->children.len; k++) {
         CxNode *d = n->children.items[k];
         int ctor = is_ctor_init(e, d->init);
+        /* An array is not a single object, so `cleanup` (which runs on the
+         * variable itself) does not apply; see `language.md` §4. */
+        int is_array = d->dims.len > 0;
 
         ind(e);
         emit_declarator(e, n->type, d);
 
         /* `cleanup` only applies to automatic (local) variables. */
-        if (is_local) {
+        if (is_local && !is_array) {
             char *dtor = cx_raii_dtor_name(e->arena, e->sema, n->type);
             if (dtor) cx_buf_printf(e->out, " __attribute__((cleanup(%s)))", dtor);
         }
@@ -59,7 +66,7 @@ void emit_var_decl(Emit *e, CxNode *n, int is_local) {
             cx_buf_printf(e->out,
                           "/* constructor call for '%s' ignored at file scope */\n",
                           d->name);
-        } else if (is_local && traits) {
+        } else if (is_local && traits && !is_array) {
             /* `T v;` does not call a constructor, so install the trait tables
              * (the vtable pointers) explicitly. */
             emit_trait_installs_var(e, st_node, st->ns, d->name);

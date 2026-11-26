@@ -19,6 +19,16 @@ order is valid C. `c_emitter.c` is the phase walk + the public entry points
 Details:
 
 - Struct tags are the mangled names (`struct ns__Foo`).
+- **Literals** are emitted verbatim (`CX_NODE_EXPR_INT` / `CX_NODE_EXPR_FLOAT` /
+  `CX_NODE_EXPR_STRING` print `name`), so `0xFFu`, `'a'` and `1.5e-3f` survive
+  unchanged; only `auto` typing distinguishes them (`int` vs `double`).
+- **Declarators** carry an optional `dims` list (`emit_declarator`): one
+  expression per `[...]`, a `CX_NODE_EMPTY` dimension for `[]`, emitted after
+  the name (`int xs[]`, `int m[2][3]`).
+- **`struct T` (the C spelling)** is kept in the type text. `emit_type` (and
+  `struct_of`, `type_base`) strip the keyword for the symbol lookup, then emit
+  `struct <mangled>` when `T` is a Cx struct — otherwise the text is emitted
+  as written, so a struct from an `#include`d header keeps its C tag.
 - In ctor/dtor bodies, a bare identifier that names a field is emitted as
   `self->field`.
 - `#line N "file.cx"` is emitted before declarations so downstream compiler

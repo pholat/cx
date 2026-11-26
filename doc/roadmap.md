@@ -25,7 +25,7 @@ is in **Refinement** below.
 | 2 | **Doc comments on macro definitions** (`/// …`) for hover, and **LSP indexing of macro definitions**. | Macro system |
 | 3 | **Default method bodies** (`trait X { int f(self) { … } }`). | Traits |
 | 4 | **LSP polish (remaining)**: binding-aware `rename`; on-disk workspace indexing; `semanticTokens`; inlay hints; `codeAction` "implement missing trait method"; `positionEncoding` (UTF-16 columns); workspace symbols; call hierarchy. | LSP |
-| 5 | **Language surface**: the comma operator; `static`/`extern`/`inline` specifiers; array types; **scoped imports**; `defer`. | Language surface |
+| 5 | **Language surface**: the comma operator; `static`/`extern`/`inline` specifiers; **scoped imports**; `defer`. | Language surface |
 | 6 | **Considered extensions (not committed)** — see the section at the end. | Extensions |
 | 7 | **Struct-keyed maps** (user-supplied hash/equal pair) and a real **capacity/growth policy** for the container layer; then a `std` overview. | Containers / stdlib |
 | 8 | Managed memory pools - Adam Dunkels mmem style | Containers / stdlib |
@@ -68,7 +68,7 @@ is in **Refinement** below.
 
 ### Language surface (also see `required-features.md`)
 
-- The comma operator, `static`/`extern`/`inline` specifiers, array types.
+- The comma operator, `static`/`extern`/`inline` specifiers.
 - **Scoped imports** (names only for a scope).
 - `defer`.
 
@@ -89,64 +89,34 @@ is in **Refinement** below.
 ### Diagnostics, docs and tooling (from the `stm32h533-cx` session)
 
 Findings from building a `stm32h533-cx` target (in `../stm32fun`) with a 0.1.0
-`cx`: crashes on valid C, a parse break on diamond imports, diagnostics that
-point at the wrong place, an exit status the caller cannot read, undocumented
-`sm` dispatch, and a language surface that had to be learned by probe. Each item
-links a distilled example under [`refinement/`](./refinement/); those examples
-are transcribed from the session, not verified, and are to be checked when the
-item is resolved.
-
-Resolved in session 2026-11-26 — the four bugs that were listed here, each now
-a golden test: the file-scope-declaration crash
-(`tests/golden/global_var.cx`), diamond imports
-(`tests/golden/import_diamond/`), diagnostics naming the wrong file/line/token
-(`tests/golden/import_diagnostic/`, `tests/golden/multiline_expr.cx`) and the
-exit-status contract (the `cli failure contract` step in `tests/run.sh`). The
-tooling item below is resolved too: `cx features --json` and `cx check` ship the
-grammar-derived capability document (`src/caps/`, `tests/caps/check.sh`).
+`cx`: undocumented `sm` dispatch, and a language surface that had to be learned
+by probe. Each item links a distilled example under
+[`refinement/`](./refinement/); those examples are transcribed from the session,
+not verified, and are to be checked when the item is resolved.
 
 - **Undocumented limits: every rejected C construct is learned by trial and
-  error.** *(The description below is the state at transcription time;
-  2026-11-26 added the negative table — see the Done note at the end of this
-  item.)* [`language.md`](./language.md) is written as "what Cx adds"; what it
+  error.** [`language.md`](./language.md) is written as "what Cx adds"; what it
   subtracts is one sentence at the end of §14 (array types, the comma operator,
   storage classes) plus [`required-features.md`](./required-features.md) §1 (six
   gaps). Constructs that rejected the session's sources and appear in *neither*:
   a type that comes from an `#include`d header (`uint8_t`, `size_t`, `Ping_t` —
-  the most expensive one: it forced hand-written typedefs in every header), the
-  `struct T x;` spelling (§14 claims plain C declarations are accepted
-  unchanged), `0x…` literals, integer suffixes (`4U`), `f(void)` parameter
-  lists, `typedef struct { … } T;`, `auto x = <external C function>()`, the
-  `|= &= ^= <<= >>=` family (silently absent from §5's "compound
-  `+= -= *= /= %=`"), and `for (…; i++)` — while §5 lists `++`/`--` as supported
-  operators, which reads as a promise the `for` clause honours. Also
-  undocumented: a file-scope `raw { static … }` in a `.cx` that has a paired
-  `.hx` is **silently dropped**, so state declared that way vanishes with no
-  diagnostic. Cost in the session: ~60 probe invocations before the target's
-  sources could be written.
-  *Refinement.* One generated "C constructs the lexer/parser rejects" checklist
-  in `required-features.md`, and the executable form of the same list below.
-  [`refinement/limits-undocumented/coverage.md`](./refinement/limits-undocumented/coverage.md)
-  is the per-construct acceptance checklist `language.md` has to satisfy once
-  the items in this section are fixed; it also marks the two session claims
-  (`for (…; i++)`, prototype-in-`.cx`) that were never isolated and must be
-  re-verified rather than documented.
-  See [`refinement/limits-undocumented/`](./refinement/limits-undocumented/).
-  *Done 2026-11-26:* the executable list is `cx features --json`, the human
-  negative table is [`language.md`](./language.md) §14, and `for (…; i++)` is
-  confirmed supported (`statements.for_postfix_incr`), so only the
-  prototype-in-`.cx` claim is left to isolate.
-- **Feature ids for the remaining rejections.** `cx features --json` lists
-  thirteen unsupported constructs, and seven of them name their id in the
-  diagnostic.
-  Still a plain `syntax error, unexpected …`:
-  `declarations.void_param_list` (`f(void)`),
-  `declarations.anonymous_struct_typedef`,
+  the most expensive one: it forced hand-written typedefs in every header),
+  `f(void)` parameter lists, `typedef struct { … } T;`, and
+  `auto x = <external C function>()`. Also undocumented: a file-scope
+  `raw { static … }` in a `.cx` that has a paired `.hx` is **silently dropped**,
+  so state declared that way vanishes with no diagnostic. Cost in the session:
+  ~60 probe invocations before the target's sources could be written.
+  Still to isolate: the prototype-in-`.cx` claim. See
+  [`refinement/limits-undocumented/`](./refinement/limits-undocumented/).
+- **Feature ids for the remaining rejections.** Six constructs are still
+  rejected, and none of them names a feature id: `declarations.void_param_list`
+  (`f(void)`), `declarations.anonymous_struct_typedef`,
   `declarations.storage_class` (`static`/`extern`/`inline`),
   `expressions.comma`, `statements.declaration_in_for_init`, and — the session's
   most expensive gap — `declarations.c_typedef_from_include`, a type that comes
   from an `#include`d header (`uint8_t`, `size_t`), which needs an
-  unknown-identifier-in-type-position heuristic or a keyword token.
+  unknown-identifier-in-type-position heuristic or a keyword token. All six fail
+  as a plain `syntax error, unexpected …`.
 - **Refinement — transpile-step plumbing friction.** Five snags, each costing a
   configure/build cycle: Meson's `custom_target` rejects path segments in
   `output` (so generated sources cannot live in a subdirectory); a relative
@@ -205,10 +175,7 @@ grammar-derived capability document (`src/caps/`, `tests/caps/check.sh`).
 - **`cast[T](expr)`** — an optional second parameter carrying a compile-time
   check (e.g. a `sizeof` assertion).
 - **`sm` state machines** — per-state entry/exit hooks and the planned trait
-  interfaces for transitions. (**Landed:** nested (`state …:`) and parallel
-  (`| { … }`) semantics, namespace-mangled names, the body-less `sm Name;`
-  reference (so a paired `.cx` need not repeat the table), and machine-receiver
-  completion — see `language.md` §17.)
+  interfaces for transitions.
 - **Coroutines** — see the section below.
 
 ### Coroutines — remaining follow-ups

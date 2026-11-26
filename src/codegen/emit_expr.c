@@ -35,6 +35,9 @@ CxSymbol *struct_of(Emit *e, const char *type, int *is_pointer) {
     size_t k = base < sizeof name - 1 ? base : sizeof name - 1;
     memcpy(name, type, k);
     name[k] = '\0';
+    /* `struct T` (the C spelling) names the same struct as `T`. */
+    if (strncmp(name, "struct ", 7) == 0)
+        return cx_sema_find_struct(e->sema, name + 7);
     return cx_sema_find_struct(e->sema, name);
 }
 
@@ -62,6 +65,11 @@ void emit_type(Emit *e, const char *type) {
     name[k] = '\0';
 
     CxSymbol *st = cx_sema_find_struct(e->sema, name);
+    /* `struct T` is the C spelling of the Cx type `T`: keep the keyword in the
+     * output (a struct from an `#include`d header needs its tag) but mangle the
+     * tag when `T` is a Cx struct, so namespaced types still resolve. */
+    if (!st && strncmp(name, "struct ", 7) == 0)
+        st = cx_sema_find_struct(e->sema, name + 7);
     CxSymbol *en = st ? NULL : cx_sema_find_enum(e->sema, name);
     CxSymbol *fs = (st || en) ? NULL : cx_sema_find_fsm(e->sema, name);
     if (st)
@@ -78,8 +86,8 @@ void emit_type(Emit *e, const char *type) {
     cx_buf_puts(e->out, type + base); /* re-attach " *" etc. */
 }
 
-/* `type name`, or `type (*name)(params)` when the declarator is a function
- * pointer. `d` carries name / is_funcptr / params. */
+/* `type name`, `type name[N]` or `type (*name)(params)` for a declarator. `d`
+ * carries name / is_funcptr / params / dims. */
 void emit_declarator(Emit *e, const char *type, const CxNode *d) {
     emit_type(e, type);
     if (d->is_funcptr) {
@@ -92,6 +100,12 @@ void emit_declarator(Emit *e, const char *type, const CxNode *d) {
     } else {
         cx_buf_putc(e->out, ' ');
         cx_buf_puts(e->out, d->name);
+        for (int i = 0; i < d->dims.len; i++) {
+            CxNode *dim = d->dims.items[i];
+            cx_buf_putc(e->out, '[');
+            if (dim->kind != CX_NODE_EMPTY) emit_expr(e, dim);
+            cx_buf_putc(e->out, ']');
+        }
     }
 }
 
@@ -195,6 +209,7 @@ void emit_expr(Emit *e, CxNode *n) {
         }
         break;
     case CX_NODE_EXPR_INT:
+    case CX_NODE_EXPR_FLOAT:
     case CX_NODE_EXPR_STRING:
         cx_buf_puts(e->out, n->name);
         break;

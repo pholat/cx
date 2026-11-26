@@ -78,15 +78,17 @@ add("lexer.string_escape", in_lexer(r'\[\^"\\\\\]'),
 add("lexer.int_literal", in_lexer(r"return INT_LITERAL"),
     "decimal integer literals are lexed")
 add("lexer.hex_literal", in_lexer(r"0\[xX\]"),
-    "0x... literals are not lexed; use decimal or a #define")
+    "0x... hex integer literals are lexed and passed through as written")
 add("lexer.octal_literal", in_lexer(r"\{DIGIT\}\+"),
     "0... is lexed as an integer and passed through, so C reads it as octal")
 add("lexer.int_suffix", in_lexer(r"\{DIGIT\}\+\[uUlL\]"),
-    "integer suffixes (4U, 1L) are not lexed")
-add("lexer.char_literal", in_lexer(r"^'\\\("),
-    "character literals 'c' are not lexed; use an enum or a NAME!(...) C macro")
+    "integer suffixes (4U, 1L, 0xFFu) are lexed and passed through")
+# The char-literal rule starts at column 0 with the pattern `'(\\.`, so the
+# probe is that literal prefix (escaped) rather than a hand-written regex.
+add("lexer.char_literal", in_lexer("^" + re.escape("'(\\\\.")),
+    "character literals 'c' (with escapes) are lexed and passed through as int")
 add("lexer.float_literal", in_lexer(r"\{DIGIT\}\+\\\.\{DIGIT\}"),
-    "floating-point literals are not lexed; use an integer or raw")
+    "floating-point literals (3.5, 1e3, 2.0f) are lexed and typed double")
 
 # --------------------------------------------------------------- expressions
 # The compound-assignment family the lexer knows, split into the supported set
@@ -105,7 +107,7 @@ bitwise_ok = all(lexes_op(op) for op in BITWISE) and not unsupported(
 add_raw("expressions.compound_assign", json.dumps(compound + (BITWISE if bitwise_ok else [])),
         0, "compound assignment operators the parser accepts")
 add("expressions.bitwise_compound_assign", bitwise_ok,
-    "|= &= ^= <<= >>= are not parsed; spell them `x = x | y`")
+    "|= &= ^= <<= >>= are parsed and emitted as written")
 add("expressions.conditional", in_parser(r"'\?'"),
     "the `c ? a : b` conditional is parsed")
 add("expressions.comma", in_parser(r"expr ',' expr"),
@@ -139,13 +141,13 @@ add("declarations.const", in_lexer(r'"const"'),
 add("declarations.typedef_written_in_cx", in_lexer(r'"typedef"'),
     "typedef T name; written in cx registers the name as a type")
 add("declarations.array_type", in_parser(r"declarator '\['"),
-    "T x[N] — array types are not parsed; use a pointer, or an array in a raw block")
+    "T x[N] / T x[] array declarators, array parameters and array fields")
 add("declarations.anonymous_struct_typedef", in_parser(r"TYPEDEF STRUCT"),
     "typedef struct { ... } T; — name the struct and add a separate typedef")
 add("declarations.void_param_list", in_parser(r"^\s*\| VOID\s*$"),
     "f(void) — a zero-parameter list is spelled f()")
 add("declarations.struct_type_spelling", in_parser(r"STRUCT TYPE_NAME"),
-    "struct T x — the C spelling is rejected; write T x")
+    "the C `struct T x` spelling is accepted; `T x` stays the Cx form")
 add("declarations.storage_class", in_lexer(r'"static"'),
     "static / extern / inline storage-class keywords")
 add("declarations.c_typedef_from_include", in_lexer(r"prelude[^\n]*cx_typeset_add"),

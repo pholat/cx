@@ -33,6 +33,7 @@ typedef enum {
     CX_NODE_EXPR_STMT,
     CX_NODE_EXPR_IDENT,
     CX_NODE_EXPR_INT,
+    CX_NODE_EXPR_FLOAT, /* a floating-point literal: text in `name`, type double */
     CX_NODE_EXPR_STRING,
     CX_NODE_EXPR_CALL,
     CX_NODE_EXPR_FIELD,
@@ -120,6 +121,12 @@ struct CxNode {
     CxNode *incr;  /* for increment */
 
     int is_funcptr; /* declarator is `(*name)(params)`; params holds its types */
+
+    /* Array declarator dimensions (`T x[N]`, `T x[]`, `m[2][3]`), in declarator
+     * order: one expression per `[...]`, a CX_NODE_EMPTY node for an empty
+     * `[]`. Lives on a declarator (and on the param/typedef that copy it).
+     * Empty for a non-array declaration. */
+    CxVec dims;
 
     /* Coroutine support (`src/features/coro/`). `promise` is the synthetic
      * context/promise struct of a `#[coro]` function, and points back at that

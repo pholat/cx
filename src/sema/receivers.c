@@ -69,6 +69,7 @@ static const char *infer_type(BuildCtx *c, CxNode *fn, CxNode *init) {
         return NULL;
     }
     case CX_NODE_EXPR_INT:    return "int";
+    case CX_NODE_EXPR_FLOAT:  return "double";
     case CX_NODE_EXPR_STRING: return "char *";
     case CX_NODE_EXPR_PAREN:  return infer_type(c, fn, init->lhs);
     case CX_NODE_EXPR_TERNARY: {
@@ -215,6 +216,10 @@ static const char *expr_type(BuildCtx *c, Scope *s, CxNode *e) {
     }
     case CX_NODE_EXPR_PAREN:
         return expr_type(c, s, e->lhs);
+    case CX_NODE_EXPR_INT:
+        return "int";
+    case CX_NODE_EXPR_FLOAT:
+        return "double";
     case CX_NODE_EXPR_CAST:
         return e->type;
     case CX_NODE_EXPR_BINARY:

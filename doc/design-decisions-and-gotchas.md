@@ -72,8 +72,9 @@ Read this before changing the grammar/lexer.
   declares no `~T()`, member dtors are not called (no place to hook them).
 - **`auto` inference** is a sema pass (`infer_auto`) that rewrites the var's
   type in place. It resolves call return types (including `auto` functions whose
-  type was already inferred), constructor calls, literals, strings, parens,
-  casts, function parameters, comparison/logical operands (`int`), binary
+  type was already inferred), constructor calls, literals (`int` for an integer
+  or character literal, `double` for a float literal), strings, parens, casts,
+  function parameters, comparison/logical operands (`int`), binary
   arithmetic/bitwise operands (the left operand's type), and identifiers of
   symbols in the table (globals/functions); anything else reports
   *cannot infer type for 'auto'*. Locals are not in the table. An `auto`

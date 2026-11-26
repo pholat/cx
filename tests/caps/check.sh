@@ -74,22 +74,69 @@ print("caps: %d keys, %d diagnosed features; --json and the human report agree"
       % (keys, len(data["diagnostics"])))
 PY
 
-# 3. Every diagnosed feature id is really diagnosed. ---------------------------
-# One probe per id (single line: "<id> <source>"); a new diagnosed feature must
-# bring its probe too, which the loop below enforces.
-cat > "$tmp/probes" <<'PROBES'
+# 3. Every feature the document says is supported is accepted. ---------------
+# One probe per id (single line: "<id> <source>"): `cx check` must accept it
+# silently, and the id must be documented as supported, so the loop also proves
+# the document and the parser agree in the *positive* direction — a construct
+# that stops parsing fails here instead of at a user's build. A diagnosed
+# feature gets a second table below, with the same contract in reverse.
+cat > "$tmp/supported" <<'SUPPORTED'
 lexer.hex_literal int f() { return 0x02; }
 lexer.int_suffix int f() { return 4U; }
 lexer.char_literal int f() { return 'a'; }
 lexer.float_literal int f() { return 3.5; }
-expressions.bitwise_compound_assign void f() { int x = 0; x |= 1; }
-declarations.array_type void f() { int a[4]; }
-declarations.struct_type_spelling int f() { struct Foo v; return 0; }
+expressions.bitwise_compound_assign void f() { int x = 0; x |= 1; x &= 1; x ^= 1; x <<= 1; x >>= 1; }
+declarations.array_type void f() { int a[4]; int b[]; int m[2][3]; (void)a; (void)b; (void)m; }
+declarations.struct_type_spelling struct S { int x; };
+SUPPORTED
+
+python3 - "$tmp/features.json" "$tmp/supported" <<'PY'
+import json
+import sys
+
+data = json.load(open(sys.argv[1]))
+for line in open(sys.argv[2]):
+    fq = line.split()[0] if line.strip() else ""
+    if not fq:
+        continue
+    group, _, key = fq.partition(".")
+    if data.get(group, {}).get(key) is False:
+        print("caps: '%s' has a probe but is documented as unsupported" % fq,
+              file=sys.stderr)
+        sys.exit(1)
+PY
+
+while read -r id probe; do
+    [ -n "$id" ] || continue
+    if [ -z "$probe" ]; then
+        echo "caps: no probe for supported feature '$id' — add one to" >&2
+        echo "      tests/caps/check.sh (a line: '$id <source>')" >&2
+        exit 1
+    fi
+    printf '%s\n' "$probe" > "$tmp/probe.cx"
+    if ! "$cx" check "$tmp/probe.cx" > "$tmp/probe.out" 2> "$tmp/probe.err"; then
+        echo "caps: '$id' is documented as supported, but this was rejected:" >&2
+        printf '      %s\n' "$probe" >&2
+        cat "$tmp/probe.err" >&2
+        exit 1
+    fi
+    if [ -s "$tmp/probe.out" ]; then
+        echo "caps: 'cx check' wrote to stdout" >&2
+        cat "$tmp/probe.out" >&2
+        exit 1
+    fi
+    echo "  $id: accepted"
+done < "$tmp/supported"
+
+# 4. Every diagnosed feature id is really diagnosed. ---------------------------
+# One probe per id (single line: "<id> <source>"); a new diagnosed feature must
+# bring its probe too, which the loop below enforces. Empty today: every
+# construct the document used to list as rejected now parses.
+cat > "$tmp/probes" <<'PROBES'
 PROBES
 
-while read -r id; do
+while read -r id probe; do
     [ -n "$id" ] || continue
-    probe=$(awk -v id="$id" '$1 == id { $1 = ""; sub(/^ /, ""); print }' "$tmp/probes")
     if [ -z "$probe" ]; then
         echo "caps: no probe for diagnosed feature '$id' — add one to" >&2
         echo "      tests/caps/check.sh (a line: '$id <source>')" >&2

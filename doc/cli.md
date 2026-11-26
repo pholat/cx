@@ -38,7 +38,9 @@ hand: a construct the parser recognises only in order to reject it carries an
 `UNSUPPORTED <feature id>` tag next to its rule, and that tag is both what the
 document reports and what the diagnostic names. `tests/caps/check.sh` (the last
 step of `tests/run.sh`, `make caps-test`) re-runs the generator and diffs the
-result, so an unreflected grammar change fails the test rather than drifting.
+result, so an unreflected grammar change fails the test rather than drifting;
+it also carries one probe per feature the document calls supported, so a
+construct that stops parsing fails there too.
 See [`language.md`](./language.md) §14 for the human-facing list of what is not
 supported.
 
