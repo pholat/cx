@@ -1,0 +1,34 @@
+import "probe.hx";
+
+uint32_t s_counter = 0;
+uint8_t *s_ptr = 0;
+
+raw {
+    static uint8_t s_rx_storage[512];
+}
+
+uint8_t *s_rx = s_rx_storage;
+
+struct FrameBuf {
+    raw { uint8_t data[512]; }
+    uint16_t len;
+};
+
+int add(int a, int b) { return a + b; }
+
+void take_blob(const Blob *b) {
+    b->data[0] = 1;
+    s_rx[0] = 2;
+}
+
+#[export("c_entry")]
+int entry(void) {
+    uint32_t i = 0;
+    for (i = 0; i < 4U; i++) {
+        s_rx[i] = 0;
+    }
+    FrameBuf fb;
+    fb.len = 7;
+    fb.data[3] = 1;
+    return (int)sizeof(Blob) + add(1, 2) + (int)fb.len;
+}

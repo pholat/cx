@@ -1,0 +1,4 @@
+import "x.hx";
+import "y.hx";
+
+void z() { }

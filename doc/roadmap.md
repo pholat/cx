@@ -11,7 +11,9 @@
 > [`generics.md`](./generics.md) (traits/attributes/generics rationale),
 > [`macro-rules.md`](./macro-rules.md) (`macro_rules!` reference),
 > [`required-features.md`](./required-features.md) (remaining C/klib gaps),
-> [`changelog.md`](./changelog.md) (session-by-session history).
+> [`changelog.md`](./changelog.md) (session-by-session history),
+> [`refinement/`](./refinement/) (transcribed failure examples for the items
+> below).
 
 ## Ordered items
 
@@ -86,6 +88,128 @@ is in **Refinement** below.
 - LSP naming: the shared position index is
   [`src/lsp/features/nav.c`](../src/lsp/features/nav.c) — the roadmap's old
   `query.c` was a working name; renaming it is cosmetic.
+
+### Diagnostics, docs and tooling (from the `stm32h533-cx` session)
+
+Findings from building a `stm32h533-cx` target (in `../stm32fun`) with a 0.1.0
+`cx`: crashes on valid C, a parse break on diamond imports, diagnostics that
+point at the wrong place, an exit status the caller cannot read, undocumented
+`sm` dispatch, and a language surface that had to be learned by probe. Each item
+links a distilled example under [`refinement/`](./refinement/); those examples
+are transcribed from the session, not verified, and are to be checked when the
+item is resolved.
+
+- **Undocumented limits: every rejected C construct is learned by trial and
+  error.** [`language.md`](./language.md) is written as "what Cx adds"; what it
+  subtracts is one sentence at the end of §14 (array types, the comma operator,
+  storage classes) plus [`required-features.md`](./required-features.md) §1 (six
+  gaps). Constructs that rejected the session's sources and appear in *neither*:
+  a type that comes from an `#include`d header (`uint8_t`, `size_t`, `Ping_t` —
+  the most expensive one: it forced hand-written typedefs in every header), the
+  `struct T x;` spelling (§14 claims plain C declarations are accepted
+  unchanged), `0x…` literals, integer suffixes (`4U`), `f(void)` parameter
+  lists, `typedef struct { … } T;`, `auto x = <external C function>()`, the
+  `|= &= ^= <<= >>=` family (silently absent from §5's "compound
+  `+= -= *= /= %=`"), and `for (…; i++)` — while §5 lists `++`/`--` as supported
+  operators, which reads as a promise the `for` clause honours. Also
+  undocumented: a file-scope `raw { static … }` in a `.cx` that has a paired
+  `.hx` is **silently dropped**, so state declared that way vanishes with no
+  diagnostic. Cost in the session: ~60 probe invocations before the target's
+  sources could be written.
+  *Refinement.* One generated "C constructs the lexer/parser rejects" checklist
+  in `required-features.md`, and the executable form of the same list below.
+  [`refinement/limits-undocumented/coverage.md`](./refinement/limits-undocumented/coverage.md)
+  is the per-construct acceptance checklist `language.md` has to satisfy once
+  the items in this section are fixed; it also marks the two session claims
+  (`for (…; i++)`, prototype-in-`.cx`) that were never isolated and must be
+  re-verified rather than documented.
+  See [`refinement/limits-undocumented/`](./refinement/limits-undocumented/).
+- **Bug — a file-scope declaration segfaults `cx build`.** `int x = 1;`,
+  `int *p;` and `T *p = storage;` at file scope exit with SIGSEGV (status 139)
+  and print nothing, while `struct T v;` at the same place reports a normal
+  parse error. Root cause is already recorded below under *Tooling /
+  infrastructure* (`collect.c` passes `n->name`, NULL for a declaration, to
+  `symbol_new`). A crash cannot be told apart from bad source by the caller, so
+  the session restructured its sources around it — every buffer and register
+  poke moved into `raw { }` behind an accessor — instead of reporting it.
+  *Refinement.* Fix the crash, and turn an unhandled node into a diagnostic: a
+  transpiler must not die on input that is valid C.
+  See
+  [`refinement/segfault-file-scope-decl/`](./refinement/segfault-file-scope-decl/).
+- **Bug — diamond imports break the parse.** Two headers that both `import` a
+  common third header make the importing `.cx` fail with
+  `syntax error, unexpected ';', expecting IDENT or TYPE_NAME or '*' or '('` at
+  a line that cannot hold the fault. The same file parses when the two headers
+  do not share an import, and when the shared header is reached only
+  transitively, so the trigger is the second *sibling* path to one module. §12
+  documents cycles being skipped, not this. Cost: ten bisection steps, then a
+  rewrite of every header in the target to be self-contained — which is also
+  what blocks the natural "one base header" layout.
+  *Refinement.* Key the imported-symbol table by resolved path so the second
+  import of a module is a no-op rather than a re-parse.
+  See [`refinement/diamond-imports/`](./refinement/diamond-imports/).
+- **Bug — parse diagnostics name the wrong file, line or token.** Three shapes,
+  all from the session. (a) A parse error inside an imported `.hx` is reported
+  against the *importing* file at the imported file's line number:
+  `probe.cx:3:9: unexpected STRUCT` while line 3 of `probe.cx` is
+  `uint32_t s_counter = 0;` and the `struct` is on line 3 of `probe.hx`.
+  (b) A location that cannot exist: `dm.cx:7:25` for a six-line file, or
+  `c8.cx:7:25` pointing at column 25 of `#define SYS_CLOCK_HZ 250000000`.
+  (c) A message naming a token that is not at that position — `unexpected ';'`
+  where the file has a type name or a digit. The session's detour (blaming, then
+  un-writing, three multi-line `|` expressions that changed nothing) is the
+  direct consequence.
+  *Refinement.* Carry a source span through import expansion and report the span
+  of the offending token; never emit a location outside the named file.
+  See
+  [`refinement/multiline-expression-parse-error/`](./refinement/multiline-expression-parse-error/).
+- **Bug — success and failure look the same in a pipeline.** `cx build` exits 1
+  on a parse error when run bare, but the session's idiom
+  (`cx build x.cx -o x.c 2>&1 | head; echo $?`) reports `head`'s status, so
+  `rc=0` appeared next to `error: syntax error…` more than once and turns were
+  lost re-checking whether an output file had been written. Related: the same
+  diagnostics go to `stderr`, so a harness capturing only `stdout` printed an
+  empty message for ten failing builds.
+  *Refinement.* Diagnostics on `stderr` only, a final
+  `cx: N error(s) — no output written` line on failure, never a stale `-o`
+  artefact, and the unpiped invocation shown in
+  [`integration.md`](./integration.md).
+  See [`refinement/exit-code-illusion/`](./refinement/exit-code-illusion/).
+- **Refinement — transpile-step plumbing friction.** Five snags, each costing a
+  configure/build cycle: Meson's `custom_target` rejects path segments in
+  `output` (so generated sources cannot live in a subdirectory); a relative
+  `find_program('../cx/cx')` does not resolve from the source root; generated
+  `sm` guards always warn `-Wunused-parameter` for the three parameters they do
+  not read, so every consumer needs `-Wno-unused-parameter`; a paired
+  `.hx`/`.cx` includes its own header twice; and eight newlib stub warnings bury
+  the line that matters on every link. None of it is wrong in isolation, all of
+  it is re-derived by each consumer.
+  *Refinement.* A documented Meson/CMake transpile snippet with the intended
+  flags, unused-parameter casts (or a pragma) in the emitted `sm` bodies, one
+  include per header from the paired emit, and flat generated names.
+  See [`refinement/build-plumbing/`](./refinement/build-plumbing/).
+- **`sm`: the entry pseudo-state swallows the first event.** Generated
+  `Name__process_event()` ends with an unconditional
+  `if (m->state == Name__state__entry) { m->state = <entry target>; return; }`
+  placed after every other state's transitions and with no event test. A machine
+  written as `[*] -> boot` therefore spends whichever event arrives first on the
+  entry move: the session's `boot -> service : tick / boot_hardware` needed a
+  second `tick` to boot. §17 documents `[*]` as the entry pseudo-state but not
+  this cost, and no example exercises an unguarded, event-less `[*] -> s`.
+  *Refinement.* Either fire the entry transition from `init()` (so no event is
+  spent) or document the current behaviour in §17 with the generated shape.
+  See
+  [`refinement/sm-entry-consumes-event/`](./refinement/sm-entry-consumes-event/).
+- **Tooling — `cx features --json`.** Every item above could have been answered
+  by one query instead of ~60 probes: which statement and operator forms parse,
+  which suffixes the lexer accepts, which declaration forms are legal at file
+  scope, and what is known to crash. `cx --help` lists seven subcommands and
+  nothing about the language surface.
+  *Refinement.* `cx features [--json]` printing a versioned, grammar-derived
+  capability document (so it cannot drift), plus `cx check <file>` as the
+  parse-only probe that a capability loop needs.
+  See
+  [`refinement/features-introspection/`](./refinement/features-introspection/).
 
 ## Considered extensions (not committed)
 

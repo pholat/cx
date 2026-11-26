@@ -1,0 +1,5 @@
+import "probe.hx";
+
+uint32_t s_counter = 0;
+
+int entry() { return 0; }
