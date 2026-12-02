@@ -8,7 +8,7 @@ cli
 | `cx expand <file.cx>` | print the source after `macro_rules!` expansion |
 | `cx dump <file.cx>` | print the AST |
 | `cx compdb <dir\|file.c>... [--include DIR]... [--cc CC] [--std STD]` | write a `compile_commands.json` for the given generated `*.c` files (dirs are scanned) |
-| `cx features [--json]` | print the capability document: which constructs parse, with the feature ids |
+| `cx features [--json]` | print the capability document: the core features first, then every construct this cx accepts, with the feature ids |
 | `cx new-feature <name>` | scaffold `src/features/<name>/` (a feature module) |
 | `cx lsp` | run the language server on stdio |
 | `cx --help` / `cx --version` | usage / version |
@@ -30,15 +30,29 @@ lands next to the first path. `cx new-feature` writes
 the feature in `src/features/registry.c`.
 
 `cx features` answers "will this construct parse?" without a probe loop, and
-`cx check <file>` is the probe itself (parse only, exit status only). The
-capability document is **generated from the grammar** — `tools/gen_caps.py`
-reads `grammar/lexer.l` and `grammar/parser.y` and writes
-`src/caps/caps_gen.h`, which is checked in — so nothing has to be kept in sync by
-hand: a construct the parser recognises only in order to reject it carries an
-`UNSUPPORTED <feature id>` tag next to its rule, and that tag is both what the
-document reports and what the diagnostic names. `tests/caps/check.sh` (the last
-step of `tests/run.sh`, `make caps-test`) re-runs the generator and diffs the
-result, so an unreflected grammar change fails the test rather than drifting;
+`cx check <file>` is the probe itself (parse only, exit status only). The report
+opens with Cx's own constructs: the `core` group — `namespace`, `trait` /
+`implements`, `sm` — introduced by a line stating that these are part of the
+language, not optional extensions, then the `language` group (RAII, attributes,
+`macro_rules!`, methods, `auto`, enums, `cast`, coroutines, `raw`, C-macro
+passthrough, `import`, `#include`), and only then the C surface this front end
+accepts. Both the preamble and the group come from a `core` flag on each table
+entry, so naming a fourth core feature is one flag, not a second list.
+`cx features --json` carries the same claim as a top-level `core_features`
+array (`["core.namespace", "core.trait", "core.sm"]`) ahead of the groups.
+
+The capability document is **generated from the grammar** — `tools/gen_caps.py`
+reads `grammar/lexer.l`, `grammar/parser.y` and the feature registry
+(`src/features/registry.c`), and writes `src/caps/caps_gen.h`, which is checked
+in — so nothing has to be kept in sync by hand: a construct the parser recognises
+only in order to reject it carries an `UNSUPPORTED <feature id>` tag next to its
+rule, and that tag is both what the document reports and what the diagnostic
+names. A Cx feature is probed the same
+way — against the rule that introduces it or the `cx_feature_<name>` entry in
+the registry — so deleting a feature module turns its row `no` instead of
+leaving a stale claim. `tests/caps/check.sh` (the last step of `tests/run.sh`,
+`make caps-test`) re-runs the generator and diffs the result, so an unreflected
+grammar change fails the test rather than drifting;
 it also carries one probe per feature the document calls supported, so a
 construct that stops parsing fails there too.
 See [`language.md`](./language.md) §14 for the human-facing list of what is not

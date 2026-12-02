@@ -67,11 +67,27 @@ void cx_caps_diag(CxDiagList *diags, CxSpan span, const char *id,
 
 /* ------------------------------------------------------------------- text */
 
+/* The `core` entries, comma-separated: "namespace, trait, sm". Named from the
+ * table so the preamble and the rows cannot disagree. */
+static void core_names(CxBuf *out, const CxCap *table, int n) {
+    int first = 1;
+    for (int i = 0; i < n; i++) {
+        if (!table[i].core) continue;
+        cx_buf_printf(out, "%s%s", first ? "" : ", ", cap_key(table[i].id));
+        first = 0;
+    }
+}
+
 void cx_caps_text(CxBuf *out) {
     int n = 0;
     const CxCap *table = cx_caps_table(&n);
     cx_buf_printf(out, "Cx %s — capability report (grammar %s)\n",
                   cx_caps_version(), cx_caps_grammar_hash());
+    cx_buf_puts(out, "Core features of Cx — ");
+    core_names(out, table, n);
+    cx_buf_puts(out,
+                " — are part of the language, not optional extensions;\n"
+                "they head the list below.\n");
     cx_buf_puts(out, "Each key is the feature id a diagnostic names; "
                      "`cx features --json` is the same table.\n");
 
@@ -109,6 +125,17 @@ void cx_caps_json(CxBuf *out) {
     cx_buf_puts(out, "{\n");
     cx_buf_printf(out, "  \"version\": \"%s\",\n", cx_caps_version());
     cx_buf_printf(out, "  \"grammar\": \"%s\",\n", cx_caps_grammar_hash());
+
+    /* The core ids first, so a consumer can assert "this is Cx" without
+     * pattern-matching the group names. */
+    cx_buf_puts(out, "  \"core_features\": [");
+    int first_core = 1;
+    for (int i = 0; i < n; i++) {
+        if (!table[i].core) continue;
+        cx_buf_printf(out, "%s\"%s\"", first_core ? "" : ", ", table[i].id);
+        first_core = 0;
+    }
+    cx_buf_puts(out, "],\n");
 
     /* The table is grouped and ordered, so a group change closes the previous
      * object and opens the next one. */

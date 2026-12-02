@@ -4,6 +4,7 @@ Cx transpiles `.cx` / `.hx` sources to **portable C** that any normal toolchain 
 Normal excludes: msvc or iarcc - which would require separate implementation for: RAII & coro.
 
 It adds syntax sugar over plain c which it compiles to. Any feature, if not mentioned othervise, can be used separatelly.
+Namespaces, static traits and `sm` state machines are the core of the language; the rest is sugar on top.
 - C++-style namespaces
 - static traits &  attributes for static type and interface checking
 - `macro_rules!` - rust style that can build on top of existing static traits and attributes.
@@ -21,7 +22,9 @@ It adds syntax sugar over plain c which it compiles to. Any feature, if not ment
 - LSP that shares the exact parser + symbol table the transpiler uses.
 - `cx features --json`: a capability document naming every construct the front
   end accepts or rejects (generated from the grammar, so it cannot drift), with
-  `cx check <file>` as the parse-only probe. See [language.md §14](./doc/language.md).
+  `cx check <file>` as the parse-only probe. It opens with the core features —
+  `namespace`, `trait` / `implements`, `sm` — then the rest of what Cx adds,
+  then the C surface. See [language.md §14](./doc/language.md).
 - Minimal containers support based on klib ( or example on how klib can be used with cx )
 
 The transpiler is build traditional way with yacc and bison. 

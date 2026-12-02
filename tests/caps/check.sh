@@ -36,7 +36,7 @@ import sys
 
 data = json.load(open(sys.argv[1]))
 text = open(sys.argv[2]).read()
-META = {"version", "grammar", "diagnostics", "known_crashes"}
+META = {"version", "grammar", "core_features", "diagnostics", "known_crashes"}
 
 keys = 0
 for group, body in data.items():
@@ -67,6 +67,21 @@ for fq in data["diagnostics"]:
               file=sys.stderr)
         sys.exit(1)
 
+# The core ids must exist, be supported, and be named in the report.
+if not data.get("core_features"):
+    print("caps: --json names no core features", file=sys.stderr)
+    sys.exit(1)
+for fq in data["core_features"]:
+    group, _, key = fq.partition(".")
+    if data.get(group, {}).get(key) is not True:
+        print("caps: core feature '%s' is not a supported entry" % fq,
+              file=sys.stderr)
+        sys.exit(1)
+    if key not in text:
+        print("caps: core feature '%s' is missing from the human report" % fq,
+              file=sys.stderr)
+        sys.exit(1)
+
 with open(sys.argv[3], "w") as out:
     for fq in data["diagnostics"]:
         out.write(fq + "\n")
@@ -81,6 +96,21 @@ PY
 # that stops parsing fails here instead of at a user's build. A diagnosed
 # feature gets a second table below, with the same contract in reverse.
 cat > "$tmp/supported" <<'SUPPORTED'
+core.namespace namespace a { int x; }
+core.trait trait T { int f(self); }
+core.sm sm M { [*] -> done : go }
+language.attributes #[inline] int f() { return 1; }
+language.macro_rules macro_rules! none { () => { }; }
+language.raii struct S { S() { } ~S() { } };
+language.methods trait T { int f(self); } struct S { int x; implements T { int f(self) { return self->x; } } };
+language.auto auto f() { return 1; }
+language.enum_str #[str] enum Color { Red, Green = 4, Blue };
+language.cast int f() { return cast[int](1); }
+language.coro #[coro] int w() { yield 1; }
+language.raw_block raw { int x; }
+language.c_macro_passthrough FOO!(1);
+language.import import "macro_lib.hx";
+language.include #include <stddef.h>
 lexer.hex_literal int f() { return 0x02; }
 lexer.int_suffix int f() { return 4U; }
 lexer.char_literal int f() { return 'a'; }
@@ -89,6 +119,10 @@ expressions.bitwise_compound_assign void f() { int x = 0; x |= 1; x &= 1; x ^= 1
 declarations.array_type void f() { int a[4]; int b[]; int m[2][3]; (void)a; (void)b; (void)m; }
 declarations.struct_type_spelling struct S { int x; };
 SUPPORTED
+
+# The one probe that needs a second file: `import` resolves relative to the
+# source's directory, so the imported header lives next to the probe.
+printf 'int lib_var;\n' > "$tmp/macro_lib.hx"
 
 python3 - "$tmp/features.json" "$tmp/supported" <<'PY'
 import json

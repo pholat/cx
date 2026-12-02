@@ -57,6 +57,13 @@ nested and parallel states, with `.`/`->` receiver completion), a
 **`macro_rules!`-generated static map** (`std/static_map.hx`), and
 **coroutines** (`#[coro]` promises with `yield` / `await` / `terminate`).
 
+`cx features` lists that surface construct by construct. It opens with the three
+features Cx is built around — **namespaces**, **static traits** and **`sm`**
+(the `core` group) — then the rest of what Cx adds (the `language` group: RAII,
+attributes, `macro_rules!`, methods, `auto`, enums, `cast`, coroutines, `raw`,
+C-macro passthrough, `import`), then the C surface itself. Every row is probed
+from the grammar or the feature registry, so the report cannot claim a feature
+the tree does not have.
 
 ### Why this architecture
 
@@ -97,6 +104,7 @@ cx/
 │   ├── lexer.l                 # Flex scanner (reentrant, bison-bridge/locations)
 │   └── parser.y                # Bison grammar (pure, LAC, AMBIGUITY notes)
 ├── tools/gen_caps.py           # generates src/caps/caps_gen.h from the grammar
+│                               #   + the feature registry
 ├── include/cx/                 # public headers
 │   ├── span.h   ast.h   buf.h   diag.h
 │   ├── parser.h                # CxParseCtx, CxTypeSet, cx_parse
@@ -105,7 +113,8 @@ cx/
 │   ├── symbols.h codegen.h lsp.h cx.h (umbrella)
 ├── src/
 │   ├── ast.c buf.c diag.c typeset.c
-│   ├── caps/   caps.c caps_gen.h (generated)  # `cx features`, feature ids
+│   ├── caps/   caps.c caps_gen.h (generated)  # `cx features`: the core
+│   │           #   group (namespace/trait/sm) first, then the feature ids
 │   ├── sema/   collect.c conform.c receivers.c diagnostics.c
 │   │           scope.c raii.c sema_internal.h
 │   ├── codegen/ mangle.c line_map.c c_emitter.{c,h}

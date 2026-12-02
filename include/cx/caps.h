@@ -13,9 +13,14 @@
  * answer, machine-readable: one entry per construct, in its group, with a
  * stable key that doubles as the feature id in a diagnostic.
  *
- * The table is *generated* from `grammar/parser.y` and `grammar/lexer.l`
- * (`tools/gen_caps.py` -> `src/caps/caps_gen.h`), so it cannot drift: a
- * construct recognised only in order to be rejected is tagged
+ * The table opens with Cx's own constructs: the `core` group — namespaces,
+ * static traits and `sm`, which are what the language is built around — then
+ * the `language` group (RAII, attributes, `macro_rules!`, …), and only then
+ * the C surface this front end accepts.
+ *
+ * The table is *generated* from `grammar/parser.y`, `grammar/lexer.l` and the
+ * feature registry (`tools/gen_caps.py` -> `src/caps/caps_gen.h`), so it cannot
+ * drift: a construct recognised only in order to be rejected is tagged
  * `UNSUPPORTED <feature id>` in the grammar itself, which is exactly what the
  * entry reports. `tests/caps/check.sh` fails when the generated table is stale
  * after a grammar change. */
@@ -23,6 +28,10 @@ typedef struct {
     const char *id;         /* "lexer.hex_literal" — stable key (group.key) */
     const char *value;      /* JSON value: "true", "false" or an array */
     int         diagnostic; /* 1 when using it reports a diagnostic naming `id` */
+    int         core;       /* 1 for the features Cx is built around: the
+                             * `core` group, named in the report's preamble and
+                             * listed under `core_features` in
+                             * `cx features --json` */
     const char *detail;     /* one-line human hint (`cx features`) */
 } CxCap;
 

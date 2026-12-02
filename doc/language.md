@@ -10,6 +10,11 @@
 > [`roadmap.md`](./roadmap.md) (pending work),
 > [`required-features.md`](./required-features.md) (remaining low-level C gaps).
 
+**The core of the language.** Namespaces (§1), static traits (§9) and state
+machines (§17) are what Cx is built around: `cx features` lists them first, as
+the `core` group, ahead of everything else. The rest of this file is sugar that
+can be left out per file.
+
 Doc filenames are **lowercase kebab-case**.
 
 ## 1. `namespace` — qualified names
@@ -470,7 +475,7 @@ family, subscript `[]`, function-pointer declarators, …). It is **not** a
 superset of C, though: a few C spellings are rejected on purpose. This table is
 the negative list, in one place; the authoritative, machine-readable copy is
 `cx features --json` (generated from the grammar, see
-[`technical.md`](./technical.md) §3), and each construct it lists under
+[`cli.md`](./cli.md)), and each construct it lists under
 `diagnostics` names its own feature id in the diagnostic:
 
 | not accepted | feature id | write instead |

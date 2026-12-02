@@ -34,7 +34,10 @@ Read this before changing the grammar/lexer.
   `collect` hook adds the feature's symbols, and the `emit` hook emits its code
   in a codegen phase. Enum, `sm`, `#[str]`, `cast` and `coro` are registered in
   `src/features/registry.c`;
-  add a new feature there and give it a directory. (Splitting a feature's code
+  add a new feature there and give it a directory. Add its `language.<name>` row
+  in `tools/gen_caps.py` too — that is what makes `cx features` list it (the row
+  is probed with `feature_registered("<name>")`, so a module dropped from the
+  registry shows as `no` instead of a stale claim). (Splitting a feature's code
   out of the shared tree is what keeps `parser.y`, `collect.c` and the emitters
   from growing one edit at a time.)
 - **Coroutines are stackless** (`src/features/coro/`, `language.md` §18).

@@ -22,7 +22,7 @@ debugging, and editor setup. The language itself is documented in
 | `cx expand <file.cx>` | Print the source after `macro_rules!` expansion |
 | `cx dump <file.cx>` | Parse and print the AST (debugging) |
 | `cx compdb <dir\|file.c>... [--include DIR]...` | Write a `compile_commands.json` for clangd / C tooling |
-| `cx features [--json]` | Print the capability document: which constructs this cx accepts, with the feature ids |
+| `cx features [--json]` | Print the capability document: the core features (`namespace`, `trait`, `sm`) first, then every construct this cx accepts, with the feature ids |
 | `cx new-feature <name>` | Scaffold a new `src/features/<name>/` module |
 | `cx lsp` | Run the language server on stdio |
 | `cx --help` / `cx --version` | Usage / version |

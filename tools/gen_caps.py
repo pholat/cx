@@ -10,6 +10,12 @@ rather than written by hand:
               `UNSUPPORTED <feature id>` (i.e. the parser recognises the
               construct only to reject it), in which case it is not.
 
+The table starts with the Cx constructs themselves: the `core` group
+(namespaces, static traits, `sm`) and the `language` group (RAII, attributes,
+`macro_rules!`, …). Those are probed the same way, against the grammar or the
+feature registry (`src/features/registry.c`), so a Cx feature that is removed
+from the tree reports `false` instead of lingering as a claim.
+
 The tag is the single source of truth on both sides: it lives next to the rule
 that emits the diagnostic, and it is what this script reads, so the document and
 the diagnostic cannot disagree. The grammar's identity (a hash of both files) is
@@ -36,6 +42,7 @@ def read(rel):
 LEXER = read("grammar/lexer.l")
 PARSER = read("grammar/parser.y")
 GRAMMAR = LEXER + "\n" + PARSER
+REGISTRY = read("src/features/registry.c")
 
 
 def in_lexer(pattern):
@@ -48,26 +55,90 @@ def in_parser(pattern):
     return re.search(pattern, PARSER, re.M) is not None
 
 
+def feature_registered(name):
+    """Is `src/features/<name>/` plugged into the feature registry?"""
+    return re.search(r"&\s*cx_feature_" + re.escape(name) + r"\b",
+                     REGISTRY) is not None
+
+
+def has_file(rel):
+    """Does `rel` exist in the tree? (For passes that live outside the grammar,
+    e.g. `macro_rules!`, which is a pre-parse text pass.)"""
+    return os.path.isfile(os.path.join(ROOT, rel))
+
+
 def unsupported(feature_id):
     """Is the construct tagged `UNSUPPORTED <feature_id>` in the grammar?"""
     return re.search(r"UNSUPPORTED[ \t]+" + re.escape(feature_id), GRAMMAR) is not None
 
 
-entries = []  # (id, JSON value string, diagnostic, detail)
+entries = []  # (id, JSON value string, diagnostic, core, detail)
 
 
-def add(feature_id, present, detail):
+def add(feature_id, present, detail, core=False):
     """A boolean construct: `present` when the grammar has the rule (and has not
     tagged it UNSUPPORTED)."""
     supported = bool(present) and not unsupported(feature_id)
     entries.append((feature_id, "true" if supported else "false",
-                    1 if unsupported(feature_id) else 0, detail))
+                    1 if unsupported(feature_id) else 0, 1 if core else 0,
+                    detail))
 
 
 def add_raw(feature_id, value, diagnostic, detail):
     """An entry whose value is not a plain boolean (e.g. the list of accepted
     compound-assignment operators)."""
-    entries.append((feature_id, value, diagnostic, detail))
+    entries.append((feature_id, value, diagnostic, 0, detail))
+
+
+# ------------------------------------------------------------- cx constructs
+# The constructs that make Cx Cx rather than an optional extra, listed ahead of
+# the C surface. `core` marks the three the language is built around —
+# namespaces, static traits and `sm` — and drives both the "core features"
+# preamble in `cx features` and the top-level `core` list in `--json`, so the
+# claim and the table cannot disagree. Every row is probed against the grammar,
+# or against the feature registry for the ones that live under
+# `src/features/`, so a rule or a feature module that disappears turns its row
+# `false`.
+add("core.namespace",
+    in_lexer(r'"namespace"') and in_parser(r"^namespace_decl:"),
+    "`namespace a::b { … }` — qualified names, mangled per namespace", core=True)
+add("core.trait",
+    in_lexer(r'"trait"') and in_parser(r"^trait_decl:")
+    and in_parser(r"^implements_block:"),
+    "`trait` / `implements` — static interface checking", core=True)
+add("core.sm",
+    in_lexer(r'"sm"') and feature_registered("fsm"),
+    "`sm` state machines — flat, nested and parallel states; `sm M;` header form",
+    core=True)
+
+add("language.attributes", in_lexer(r"return ATTRIBUTE"),
+    "`#[…]` attributes (`#[inline]`, `#[packed]`, `#[str]`, `#[coro]`)")
+add("language.macro_rules", has_file("src/macro/macro_driver.c"),
+    "`macro_rules!` declarative macros — a pre-parse pass, also across `import`")
+add("language.raii", in_parser(r"'~' TYPE_NAME"),
+    "constructors `T(…)` and destructors `~T()`, lowered to "
+    "`__attribute__((cleanup))`")
+add("language.methods",
+    in_parser(r"\bSELF\b") and in_parser(r"expr '\.' IDENT"),
+    "struct-bound methods and `.` / `->` receiver calls (`self`)")
+add("language.auto", in_lexer(r'"auto"'),
+    "`auto` return types and `auto [a, b] = …` unpacking")
+add("language.enum_str",
+    feature_registered("enum") and feature_registered("str"),
+    "`enum` with `#[str]` name helpers")
+add("language.cast", in_parser(r"CAST '\['"),
+    "`cast[T](expr)` — a checked cast")
+add("language.coro",
+    feature_registered("coro") and in_lexer(r'"yield"'),
+    "`#[coro]` coroutines: `yield`, `await`, `terminate`")
+add("language.raw_block", in_lexer(r'"raw"'),
+    "`raw { … }` — verbatim C emitted as written")
+add("language.c_macro_passthrough", in_lexer(r'\{IDENT\}"!"'),
+    "`NAME!( … )` C-macro invocation passthrough")
+add("language.import", in_parser(r"IMPORT STRING_LITERAL"),
+    '`import "…";` and the paired `.hx` / `.cx` model')
+add("language.include", in_lexer(r"cx_buf_puts\(&c->prelude"),
+    "`#include` lines are copied to the generated C prelude")
 
 
 # --------------------------------------------------------------------- lexer
@@ -168,7 +239,7 @@ out.write(" * Do not edit: run `python3 tools/gen_caps.py > src/caps/caps_gen.h`
 out.write(" * `tests/caps/check.sh` fails when this file is stale. */\n")
 out.write('#define CX_CAPS_GRAMMAR_HASH "sha256:%s"\n\n' % digest)
 out.write("static const CxCap cx_caps_generated[] = {\n")
-for feature_id, value, diagnostic, detail in entries:
-    out.write("    {%s, %s, %d, %s},\n"
-              % (cstr(feature_id), cstr(value), diagnostic, cstr(detail)))
+for feature_id, value, diagnostic, core, detail in entries:
+    out.write("    {%s, %s, %d, %d, %s},\n"
+              % (cstr(feature_id), cstr(value), diagnostic, core, cstr(detail)))
 out.write("};\n")
